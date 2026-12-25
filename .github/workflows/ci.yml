@@ -88,8 +88,16 @@ jobs:
           if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) {
               throw "Inno Setup compiler not found: $iscc"
           }
-          & $iscc 'installer\dxfix-setup.iss'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $output = & $iscc 'installer\dxfix-setup.iss' 2>&1
+          $isccExit = $LASTEXITCODE
+          if ($isccExit -ne 0) {
+              [Console]::WriteLine("::error::ISCC exit code: $isccExit")
+              @($output) | ForEach-Object {
+                  $text = $_.ToString().Replace('%', '%25').Replace("`r", '').Replace("`n", '')
+                  [Console]::WriteLine("::error::$text")
+              }
+              exit $isccExit
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: dxfix-setup
