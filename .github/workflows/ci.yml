@@ -81,22 +81,16 @@ jobs:
         shell: cmd
         run: choco install innosetup --no-progress --yes
       - name: Build dxfix-setup.exe
-        shell: cmd
+        shell: pwsh
         run: |
-          @echo off
-          setlocal
-          set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
-          if not exist "%ISCC%" (
-            echo ::error::Inno Setup compiler not found: %ISCC%
-            exit /b 1
-          )
-          "%ISCC%" installer\dxfix-setup.iss > inno-build.log 2>&1
-          set "ISCC_EXIT=%ERRORLEVEL%"
-          if not "%ISCC_EXIT%"=="0" (
-            echo ::error::ISCC exit code: %ISCC_EXIT%
-            for /f "usebackq delims=" %%L in ("inno-build.log") do echo ::error::%%L
-            exit /b %ISCC_EXIT%
-          )
+          $ErrorActionPreference = 'Stop'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) {
+              throw "Inno Setup compiler not found: $iscc"
+          }
+          $env:ISCC_PATH = $iscc
+          python -c 'import os,subprocess,sys; p=subprocess.run([os.environ["ISCC_PATH"],"installer\\dxfix-setup.iss"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True); print(p.stdout,end=""); [print("::error::"+line.replace("%","%25")) for line in p.stdout.splitlines()] if p.returncode else None; sys.exit(p.returncode)'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: dxfix-setup
