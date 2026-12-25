@@ -27,6 +27,12 @@ jobs:
         run: cmake -S . -B "build-${{ matrix.name }}" -A "${{ matrix.arch }}" -DCMAKE_BUILD_TYPE=Release -DDXFIX_BUILD_TESTS=ON
       - name: Build
         run: cmake --build "build-${{ matrix.name }}" --config Release --parallel 2
+      - name: Diagnose build failure
+        if: failure()
+        shell: bash
+        run: |
+          cmake --build "build-${{ matrix.name }}" --config Release --verbose > build-diagnostic.log 2>&1 || true
+          sed -E 's/^/::error ::/' build-diagnostic.log
       - name: Test
         run: ctest --test-dir "build-${{ matrix.name }}" -C Release --output-on-failure
       - name: Check PE exports and imports
