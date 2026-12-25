@@ -122,5 +122,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python scripts/publish_release.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          try {
+              $output = & python scripts/publish_release.py 2>&1
+              $publishExit = $LASTEXITCODE
+              @($output) | ForEach-Object {
+                  $text = $_.ToString().Replace('%', '%25').Replace("`r", '').Replace("`n", '')
+                  [Console]::WriteLine("::error::$text")
+              }
+              if ($publishExit -ne 0) { exit $publishExit }
+          } catch {
+              [Console]::WriteLine("::error::$($_.Exception.Message)")
+              exit 1
+          }
