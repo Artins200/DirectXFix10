@@ -60,30 +60,6 @@ jobs:
                   exit 1
               }
           }
-      - name: Manual Windows DirectX runtime smoke test
-        if: github.event_name == 'workflow_dispatch'
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Continue'
-          $script = Join-Path $env:GITHUB_WORKSPACE 'installer\install-runtime.ps1'
-          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script 2>&1 | Tee-Object -Variable runtimeOutput
-          $exitCode = $LASTEXITCODE
-          $runtimeOutput | ForEach-Object { Write-Host $_.ToString() }
-          Write-Host "DirectX runtime smoke exit code: $exitCode"
-          if ($exitCode -ne 0) {
-              $logs = @(
-                  Join-Path $env:SystemRoot 'DXError.log',
-                  Join-Path $env:SystemRoot 'DirectX.log',
-                  Join-Path $env:SystemRoot 'Logs\DirectX.log'
-              )
-              foreach ($log in $logs) {
-                  if (Test-Path -LiteralPath $log) {
-                      Write-Host "--- $log ---"
-                      Get-Content -LiteralPath $log | Select-Object -Last 120
-                  }
-              }
-              exit $exitCode
-          }
       - uses: actions/download-artifact@v4
         with:
           path: downloaded
@@ -114,6 +90,35 @@ jobs:
           }
           & $iscc 'installer\dxfix-setup.iss'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Manual Windows full setup smoke test
+        if: github.event_name == 'workflow_dispatch'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $setup = Join-Path $env:GITHUB_WORKSPACE 'release\dxfix-setup.exe'
+          $setupLog = Join-Path $env:GITHUB_WORKSPACE 'setup-smoke.log'
+          $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
+          $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+          $exitCode = $process.ExitCode
+          Write-Host "Full setup smoke exit code: $exitCode"
+          if ($exitCode -ne 0) {
+              if (Test-Path -LiteralPath $setupLog) {
+                  Write-Host "--- Inno Setup log ---"
+                  Get-Content -LiteralPath $setupLog | Select-Object -Last 200
+              }
+              $logs = @(
+                  Join-Path $env:SystemRoot 'DXError.log',
+                  Join-Path $env:SystemRoot 'DirectX.log',
+                  Join-Path $env:SystemRoot 'Logs\DirectX.log'
+              )
+              foreach ($log in $logs) {
+                  if (Test-Path -LiteralPath $log) {
+                      Write-Host "--- $log ---"
+                      Get-Content -LiteralPath $log | Select-Object -Last 120
+                  }
+              }
+              exit $exitCode
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: dxfix-setup
