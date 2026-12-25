@@ -31,26 +31,30 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
-          $cacheLine = Get-Content "build-${{ matrix.name }}/CMakeCache.txt" |
-            Where-Object { $_ -match '^CMAKE_MAKE_PROGRAM:FILEPATH=' } |
-            Select-Object -First 1
-          if (-not $cacheLine) { throw 'CMAKE_MAKE_PROGRAM not found' }
-          $msbuild = $cacheLine.Substring($cacheLine.IndexOf('=') + 1)
-          & $msbuild "build-${{ matrix.name }}/ALL_BUILD.vcxproj" `
-            /p:Configuration=Release /p:Platform=${{ matrix.arch }} /v:diag /m:1 `
-            > build-diagnostic.log 2>&1
-          $buildExit = $LASTEXITCODE
-          $lines = Get-Content build-diagnostic.log
-          Write-Host "MSBuild exit: $buildExit; diagnostic lines: $($lines.Count)"
-          $errors = $lines | Where-Object {
-            $_ -match 'error|failed|exception|MSB[0-9]|LNK[0-9]|C[0-9]{4}'
+          try {
+            $cacheLine = Get-Content "build-${{ matrix.name }}/CMakeCache.txt" |
+              Where-Object { $_ -match '^CMAKE_MAKE_PROGRAM:FILEPATH=' } |
+              Select-Object -First 1
+            if (-not $cacheLine) { throw 'CMAKE_MAKE_PROGRAM not found' }
+            $msbuild = $cacheLine.Substring($cacheLine.IndexOf('=') + 1)
+            & $msbuild "build-${{ matrix.name }}/ALL_BUILD.vcxproj" `
+              /p:Configuration=Release /p:Platform=${{ matrix.arch }} /v:diag /m:1 `
+              > build-diagnostic.log 2>&1
+            $buildExit = $LASTEXITCODE
+            $lines = @(Get-Content build-diagnostic.log)
+            [Console]::WriteLine("MSBuild exit: $buildExit; diagnostic lines: $($lines.Count)")
+            $errors = @($lines | Where-Object {
+              $_ -match 'error|failed|exception|MSB[0-9]|LNK[0-9]|C[0-9]{4}'
+            })
+            @($errors | Select-Object -First 40) + @($lines | Select-Object -Last 10) |
+              ForEach-Object {
+                $text = $_.ToString().Replace('%', '%25').Replace("`r", '').Replace("`n", '')
+                [Console]::WriteLine("::error::$text")
+              }
+          } catch {
+            [Console]::WriteLine("::error::$($_.Exception.Message.Replace('%', '%25'))")
           }
-          $errors | Select-Object -First 40 | ForEach-Object {
-            Write-Host "::error ::$($_.Replace('%', '%25').Replace("`r", '').Replace("`n", ''))"
-          }
-          $lines | Select-Object -Last 10 | ForEach-Object {
-            Write-Host "::error ::$($_.Replace('%', '%25').Replace("`r", '').Replace("`n", ''))"
-          }
+          exit 0
       - name: Test
         run: ctest --test-dir "build-${{ matrix.name }}" -C Release --output-on-failure
       - name: Check PE exports and imports
