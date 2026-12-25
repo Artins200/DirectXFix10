@@ -118,15 +118,51 @@ jobs:
           Copy-Item release-artifacts/dxfix11-x64/d3d11.dll release/d3d11-x64.dll
           Copy-Item release-artifacts/installer/dxfix-setup.exe release/dxfix-setup.exe
       - name: Publish GitHub Release
-        shell: bash
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${GITHUB_REF_NAME}"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" release/dxfix-setup.exe release/d3d11-x64.dll release/d3d11-x86.dll --clobber
-          else
-            gh release create "$tag" release/dxfix-setup.exe release/d3d11-x64.dll release/d3d11-x86.dll \
-              --title "DirectXFix10 $tag" \
-              --notes "DirectXFix10 $tag: x86/x64 d3d11 compatibility shim and Inno Setup installer. See README.md for limitations."
-          fi
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $repo = $env:GITHUB_REPOSITORY
+          $headers = @{
+              Authorization = "Bearer $env:GH_TOKEN"
+              Accept = 'application/vnd.github+json'
+              'X-GitHub-Api-Version' = '2022-11-28'
+              'User-Agent' = 'DirectXFix10-CI'
+          }
+          $api = "https://api.github.com/repos/$repo"
+          $release = $null
+          try {
+              $release = Invoke-RestMethod -Method Get -Uri "$api/releases/tags/$tag" -Headers $headers
+          } catch {
+              if ($null -eq $_.Exception.Response -or
+                  $_.Exception.Response.StatusCode -ne [System.Net.HttpStatusCode]::NotFound) {
+                  throw
+              }
+          }
+          if ($null -eq $release) {
+              $body = @{
+                  tag_name = $tag
+                  name = "DirectXFix10 $tag"
+                  body = "DirectXFix10 $tag: x86/x64 d3d11 compatibility shim and Inno Setup installer. See README.md for limitations."
+                  draft = $false
+                  prerelease = $false
+              } | ConvertTo-Json
+              $release = Invoke-RestMethod -Method Post -Uri "$api/releases" `
+                  -Headers $headers -Body $body -ContentType 'application/json'
+          }
+          $assets = @(
+              @{ Path = 'release/dxfix-setup.exe'; Name = 'dxfix-setup.exe' },
+              @{ Path = 'release/d3d11-x64.dll'; Name = 'd3d11-x64.dll' },
+              @{ Path = 'release/d3d11-x86.dll'; Name = 'd3d11-x86.dll' }
+          )
+          foreach ($asset in $assets) {
+              $existing = @($release.assets | Where-Object { $_.name -eq $asset.Name })
+              foreach ($item in $existing) {
+                  Invoke-RestMethod -Method Delete -Uri "$api/releases/assets/$($item.id)" -Headers $headers
+              }
+              $uri = "https://uploads.github.com/repos/$repo/releases/$($release.id)/assets?name=$([uri]::EscapeDataString($asset.Name))"
+              Invoke-WebRequest -Method Post -Uri $uri -Headers $headers `
+                  -ContentType 'application/octet-stream' -InFile $asset.Path -UseBasicParsing | Out-Null
+          }
