@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -71,6 +72,8 @@ def main() -> None:
         ("release/d3d11-x86.dll", "d3d11-x86.dll"),
     )
     for path, name in assets:
+        payload = Path(path).read_bytes()
+        expected_digest = "sha256:" + hashlib.sha256(payload).hexdigest()
         for asset in release.get("assets", []):
             if asset["name"] == name:
                 request("DELETE", f"{api}/releases/assets/{asset['id']}")
@@ -78,8 +81,15 @@ def main() -> None:
             f"https://uploads.github.com/repos/{repo}/releases/{release['id']}"
             f"/assets?name={quote(name, safe='')}"
         )
-        request("POST", upload_url, Path(path).read_bytes(), "application/octet-stream")
-        print(f"Uploaded {name}")
+        uploaded = request("POST", upload_url, payload, "application/octet-stream")
+        stored = request("GET", f"{api}/releases/assets/{uploaded['id']}")
+        actual_digest = stored.get("digest")
+        if actual_digest != expected_digest:
+            raise RuntimeError(
+                f"Digest mismatch for {name}: expected {expected_digest}, "
+                f"got {actual_digest}"
+            )
+        print(f"Uploaded and verified {name} ({expected_digest})")
 
 
 if __name__ == "__main__":
