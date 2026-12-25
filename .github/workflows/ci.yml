@@ -45,8 +45,8 @@ jobs:
       - name: Check installer safety
         shell: pwsh
         run: python tests/test_installer.py
-      - name: Validate PowerShell syntax
-        shell: pwsh
+      - name: Validate Windows PowerShell 5.1 syntax
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $files = Get-ChildItem -Path installer,tests -Filter *.ps1 -Recurse -File

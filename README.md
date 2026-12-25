@@ -74,8 +74,12 @@ machine type, сначала копирует DLL во временный фай
 
 В установщике есть отдельные задачи:
 
-- официальный Microsoft `dxwebsetup.exe` для legacy End-User components; он не
-  устанавливает или обновляет ядро Direct3D 11 Windows 10/11;
+- официальный офлайн-пакет Microsoft `directx_Jun2010_redist.exe` для legacy
+  End-User components. Установщик проверяет SHA-256, извлекает пакет и запускает
+  `DXSETUP.exe /silent`, поэтому не зависит от повторной загрузки компонентов
+  `dxwebsetup.exe`; запуск выполняется с правами setup до копирования файлов,
+  а ошибка DirectX останавливает установку; ядро Direct3D 11 Windows 10/11 не
+  заменяется;
 - opt-in резервное копирование `HKLM\SOFTWARE\Microsoft\DirectX` для обеих
   registry views. Задача **не изменяет** `Version`/`InstalledVersion`: подмена
   legacy values не исправляет встроенный Direct3D 11;

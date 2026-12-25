@@ -1,30 +1,62 @@
 $ErrorActionPreference = 'Stop'
 
-# Official Microsoft DirectX End-User Runtime web installer.  This installs
-# legacy side-by-side components; it does not replace the Direct3D 11 runtime
-# built into Windows 10/11.  The shim does not redistribute this executable.
-$uri = 'https://download.microsoft.com/download/1/7/1/1718CCC4-6315-4D8E-9543-8E28A4E18C4C/dxwebsetup.exe'
-$setup = Join-Path $env:TEMP ("dxfix11-dxwebsetup-" + [Guid]::NewGuid().ToString('N') + '.exe')
+# Use Microsoft's offline June 2010 redistributable.  Unlike the web installer,
+# this package does not download components while DXSETUP is running.  It only
+# installs legacy side-by-side components; it does not replace the Direct3D 11
+# runtime built into Windows 10/11.
+$uri = 'https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe'
+$expectedSha256 = '053F76DCBB28802E23341B6A787E3B0791C0FA5C8D4D011B1044172DBF89C73B'
+$id = [Guid]::NewGuid().ToString('N')
+$setup = Join-Path $env:TEMP ("dxfix11-directx-" + $id + '.exe')
+$extract = Join-Path $env:TEMP ("dxfix11-directx-" + $id)
 
 try {
+    # PowerShell 5.1 on Windows 10 must explicitly use TLS 1.2.
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $setup
 
-    $signature = Get-AuthenticodeSignature $setup
-    if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate -or
-        $signature.SignerCertificate.Subject -notmatch 'Microsoft') {
-        throw 'The downloaded DirectX installer did not have a valid Microsoft signature.'
+    $downloaded = $false
+    for ($attempt = 1; $attempt -le 3 -and -not $downloaded; $attempt++) {
+        try {
+            Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
+            Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $setup
+
+            # Pin the official Microsoft package so a truncated or substituted
+            # download is rejected without a network-dependent signature check.
+            $actualSha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+            if ($actualSha256 -ne $expectedSha256) {
+                throw 'The downloaded DirectX package has an unexpected SHA-256 hash.'
+            }
+            $downloaded = $true
+        } catch {
+            if ($attempt -eq 3) { throw }
+            Start-Sleep -Seconds 2
+        }
     }
 
-    # dxwebsetup documents /Q for silent installation.  Do not invent an
-    # unsupported /norestart switch: the outer Inno Setup reboot task provides
-    # the explicit now/later prompt after this process finishes.
-    $process = Start-Process -FilePath $setup -ArgumentList '/Q' -Wait -PassThru
+    New-Item -ItemType Directory -Path $extract -Force | Out-Null
+    # Keep literal quotes in the argument: Start-Process does not quote
+    # array elements automatically, and TEMP may contain spaces.
+    $targetArg = '/T:' + [char]34 + $extract + [char]34
+    $extractProcess = Start-Process -FilePath $setup -ArgumentList @('/Q', '/C', $targetArg) -Wait -PassThru
+    if ($extractProcess.ExitCode -ne 0) {
+        throw "DirectX package extraction returned exit code $($extractProcess.ExitCode)."
+    }
+
+    $dxSetup = Join-Path $extract 'DXSETUP.exe'
+    if (-not (Test-Path -LiteralPath $dxSetup -PathType Leaf)) {
+        throw 'The DirectX package did not contain DXSETUP.exe.'
+    }
+
+    # DXSETUP needs the other extracted cabinet files in its working directory.
+    $process = Start-Process -FilePath $dxSetup -ArgumentList '/silent' -WorkingDirectory $extract -Wait -PassThru
     if ($process.ExitCode -notin @(0, 3010)) {
-        throw "DirectX installer returned exit code $($process.ExitCode)."
+        throw "DirectX setup returned exit code $($process.ExitCode)."
     }
-    Write-Host 'Official DirectX End-User Runtime installation completed.'
+    Write-Host 'Official offline DirectX End-User Runtime installation completed.'
 }
 finally {
     Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $extract) {
+        Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

@@ -28,8 +28,12 @@ use proxy/auto mode with a genuine Windows Direct3D 11 runtime.
 The installer provides dxfix-setup.exe. Its optional reboot task uses the
 native Inno Setup restart prompt and is selected by default; clear it if a
 restart is not wanted. The optional DirectX End-User Runtime task installs
-legacy components from Microsoft, not the Direct3D 11 runtime built into
-Windows 10/11. The optional registry task only creates .reg backups; it does
+legacy components from Microsoft's offline June 2010 package, not the
+Direct3D 11 runtime built into Windows 10/11. The package is hash-checked and
+installed with DXSETUP.exe /silent, without downloading components during setup.
+It runs with setup's elevated credentials before file copying, and a DirectX
+failure stops setup instead of reporting a successful installation.
+The optional registry task only creates .reg backups; it does
 not change DirectX Version or InstalledVersion values.
 
 Canonical exports are listed in src/dxfix11/dxfix11.def. The x86 build also

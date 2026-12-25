@@ -34,7 +34,31 @@ def main() -> int:
     require("unchecked" in registry_lines[0], "registry task must be opt-in")
     require(".SetValue" not in registry and "reg.exe add" not in registry.lower(),
             "registry backup script must not modify values")
-    require("'/q'" in runtime.lower(), "runtime installer must use the documented silent switch")
+    require('directx_Jun2010_redist.exe' in runtime,
+            "runtime installer must use Microsoft's offline package")
+    require('053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b'
+            in runtime.lower(), "runtime installer must pin the official package hash")
+    require('dxwebsetup.exe' not in runtime.lower(),
+            "runtime installer must not use the web installer")
+    require('DXSETUP.exe' in runtime and '/silent' in runtime.lower(),
+            "runtime installer must extract and run DXSETUP silently")
+    require("'/q'" in runtime.lower(), "runtime installer must use the documented extraction switch")
+    require('Source: "install-runtime.ps1"; DestDir: "{tmp}"; '
+            'Flags: dontcopy noencryption' in setup,
+            "runtime script must be available to PrepareToInstall")
+    require('function PrepareToInstall' in setup and
+            "ExtractTemporaryFile('install-runtime.ps1')" in setup and
+            'Exec(PowerShellPath' in setup,
+            "DirectX setup must run from PrepareToInstall")
+    run_lines = [line for line in setup.splitlines()
+                 if 'Filename:' in line and 'install-runtime.ps1' in line]
+    require(not run_lines,
+            "a postinstall [Run] entry would hide DirectX failures")
+    registry_run_lines = [line for line in setup.splitlines()
+                          if 'Filename:' in line and 'fix-directx-registry.ps1' in line]
+    require(len(registry_run_lines) == 1 and
+            'runascurrentuser' in registry_run_lines[0],
+            "registry backup must use the elevated setup credentials")
     require("dxfix-setup" in setup and "OutputBaseFilename" in setup,
             "setup must produce dxfix-setup.exe")
 
