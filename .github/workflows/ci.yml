@@ -60,6 +60,30 @@ jobs:
                   exit 1
               }
           }
+      - name: Manual Windows DirectX runtime smoke test
+        if: github.event_name == 'workflow_dispatch'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $script = Join-Path $env:GITHUB_WORKSPACE 'installer\install-runtime.ps1'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script 2>&1 | Tee-Object -Variable runtimeOutput
+          $exitCode = $LASTEXITCODE
+          $runtimeOutput | ForEach-Object { Write-Host $_.ToString() }
+          Write-Host "DirectX runtime smoke exit code: $exitCode"
+          if ($exitCode -ne 0) {
+              $logs = @(
+                  Join-Path $env:SystemRoot 'DXError.log',
+                  Join-Path $env:SystemRoot 'DirectX.log',
+                  Join-Path $env:SystemRoot 'Logs\DirectX.log'
+              )
+              foreach ($log in $logs) {
+                  if (Test-Path -LiteralPath $log) {
+                      Write-Host "--- $log ---"
+                      Get-Content -LiteralPath $log | Select-Object -Last 120
+                  }
+              }
+              exit $exitCode
+          }
       - uses: actions/download-artifact@v4
         with:
           path: downloaded
