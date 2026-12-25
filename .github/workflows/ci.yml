@@ -136,8 +136,7 @@ jobs:
           try {
               $release = Invoke-RestMethod -Method Get -Uri "$api/releases/tags/$tag" -Headers $headers
           } catch {
-              if ($null -eq $_.Exception.Response -or
-                  $_.Exception.Response.StatusCode -ne [System.Net.HttpStatusCode]::NotFound) {
+              if ($null -eq $_.Exception.Response -or $_.Exception.Response.StatusCode -ne [System.Net.HttpStatusCode]::NotFound) {
                   throw
               }
           }
