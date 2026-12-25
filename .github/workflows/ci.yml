@@ -44,13 +44,15 @@ jobs:
             $lines = @(Get-Content build-diagnostic.log)
             [Console]::WriteLine("MSBuild exit: $buildExit; diagnostic lines: $($lines.Count)")
             $errors = @($lines | Where-Object {
-              $_ -match 'error|failed|exception|MSB[0-9]|LNK[0-9]|C[0-9]{4}'
+              $_ -match 'error (C|LNK|MSB)[0-9]+|fatal error|error :|\.cpp\([0-9]+,[0-9]+\): error|\.h\([0-9]+,[0-9]+\): error'
             })
-            @($errors | Select-Object -First 40) + @($lines | Select-Object -Last 10) |
-              ForEach-Object {
-                $text = $_.ToString().Replace('%', '%25').Replace("`r", '').Replace("`n", '')
-                [Console]::WriteLine("::error::$text")
-              }
+            $selected = @($errors | Select-Object -First 45)
+            if ($selected.Count -eq 0) { $selected = @($lines | Select-Object -Last 20) }
+            [Console]::WriteLine("::error::MSBuild exit: $buildExit; diagnostic lines: $($lines.Count)")
+            foreach ($item in $selected) {
+              $text = $item.ToString().Replace('%', '%25').Replace("`r", '').Replace("`n", '')
+              [Console]::WriteLine("::error::$text")
+            }
           } catch {
             [Console]::WriteLine("::error::$($_.Exception.Message.Replace('%', '%25'))")
           }
