@@ -1,4 +1,4 @@
-﻿; DirectXFix10 Inno Setup script (Inno Setup 6.x).
+; DirectXFix10 Inno Setup script (Inno Setup 6.x).
 ; Build package\x86\d3d11.dll and package\x64\d3d11.dll before compiling.
 [Setup]
 AppId=DirectXFix10-D3D11-Shim
@@ -9,10 +9,10 @@ DefaultDirName={pf}\DirectXFix10
 DefaultGroupName=DirectXFix10
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\release
 OutputBaseFilename=dxfix-setup
-Compression=max
+Compression=lzma/max
 SolidCompression=yes
 WizardStyle=modern
 VersionInfoVersion=0.1.0.0
