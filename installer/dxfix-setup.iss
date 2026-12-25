@@ -48,6 +48,8 @@ var
   ResultCode: Integer;
   ScriptPath: String;
   PowerShellPath: String;
+  LogPath: String;
+  LogContents: String;
 begin
   Result := '';
   if WizardIsTaskSelected('installdirectx') then
@@ -55,18 +57,30 @@ begin
     ExtractTemporaryFile('install-runtime.ps1');
     ScriptPath := ExpandConstant('{tmp}\install-runtime.ps1');
     PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+    LogPath := ExpandConstant('{tmp}\directx-install.log');
     WizardForm.PreparingLabel.Caption := 'Установка офлайн-пакета DirectX End-User Runtime...';
     WizardForm.PreparingLabel.Visible := True;
     try
       if not Exec(PowerShellPath,
-          '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '"',
+          '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath +
+          '" -LogFile "' + LogPath + '"',
           '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
-        Result := 'Не удалось запустить установку DirectX.'
+      begin
+        Result := 'Не удалось запустить установку DirectX.';
+        if LoadStringFromFile(LogPath, LogContents) then
+          Result := Result + #13#10 + LogContents;
+      end
       else if ResultCode <> 0 then
+      begin
         Result := 'Установка DirectX завершилась с кодом ' + IntToStr(ResultCode) + '.';
+        if LoadStringFromFile(LogPath, LogContents) then
+          Result := Result + #13#10 + LogContents;
+      end;
     finally
       WizardForm.PreparingLabel.Caption := '';
       WizardForm.PreparingLabel.Visible := False;
     end;
   end;
+  if Result <> '' then
+    Log(Result);
 end;

@@ -1,4 +1,15 @@
+param(
+    [string]$LogFile = (Join-Path $env:TEMP 'dxfix11-directx.log')
+)
+
 $ErrorActionPreference = 'Stop'
+$stage = 'initialization'
+
+function Write-Log {
+    param([string]$Message)
+    $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
+    Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+}
 
 # Use Microsoft's offline June 2010 redistributable.  Unlike the web installer,
 # this package does not download components while DXSETUP is running.  It only
@@ -10,10 +21,13 @@ $id = [Guid]::NewGuid().ToString('N')
 $setup = Join-Path $env:TEMP ("dxfix11-directx-" + $id + '.exe')
 $extract = Join-Path $env:TEMP ("dxfix11-directx-" + $id)
 
+Write-Log 'DirectX runtime installation started.'
+
 try {
     # PowerShell 5.1 on Windows 10 must explicitly use TLS 1.2.
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+    $stage = 'download'
     $downloaded = $false
     for ($attempt = 1; $attempt -le 3 -and -not $downloaded; $attempt++) {
         try {
@@ -28,11 +42,13 @@ try {
             }
             $downloaded = $true
         } catch {
+            Write-Log "Download attempt $attempt failed: $($_.Exception.Message)"
             if ($attempt -eq 3) { throw }
             Start-Sleep -Seconds 2
         }
     }
 
+    $stage = 'extraction'
     New-Item -ItemType Directory -Path $extract -Force | Out-Null
     # Keep literal quotes in the argument: Start-Process does not quote
     # array elements automatically, and TEMP may contain spaces.
@@ -48,11 +64,18 @@ try {
     }
 
     # DXSETUP needs the other extracted cabinet files in its working directory.
+    $stage = 'setup'
     $process = Start-Process -FilePath $dxSetup -ArgumentList '/silent' -WorkingDirectory $extract -Wait -PassThru
     if ($process.ExitCode -notin @(0, 3010)) {
         throw "DirectX setup returned exit code $($process.ExitCode)."
     }
-    Write-Host 'Official offline DirectX End-User Runtime installation completed.'
+    Write-Log 'Official offline DirectX End-User Runtime installation completed.'
+}
+catch {
+    $message = "${stage}: $($_.Exception.Message)"
+    [Console]::Error.WriteLine($message)
+    Write-Log $message
+    throw
 }
 finally {
     Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue

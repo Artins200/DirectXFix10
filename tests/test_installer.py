@@ -48,8 +48,11 @@ def main() -> int:
             "runtime script must be available to PrepareToInstall")
     require('function PrepareToInstall' in setup and
             "ExtractTemporaryFile('install-runtime.ps1')" in setup and
-            'Exec(PowerShellPath' in setup,
-            "DirectX setup must run from PrepareToInstall")
+            'Exec(PowerShellPath' in setup and
+            '-LogFile' in setup and 'LoadStringFromFile' in setup,
+            "DirectX setup must run from PrepareToInstall and report detailed errors")
+    require('Write-Log' in runtime and 'catch' in runtime,
+            "runtime installer must record the failing stage")
     run_lines = [line for line in setup.splitlines()
                  if 'Filename:' in line and 'install-runtime.ps1' in line]
     require(not run_lines,
