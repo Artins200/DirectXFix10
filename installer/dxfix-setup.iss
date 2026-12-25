@@ -1,4 +1,4 @@
-; DirectXFix10 Inno Setup script (Inno Setup 6.x).
+﻿; DirectXFix10 Inno Setup script (Inno Setup 6.x).
 ; Build package\x86\d3d11.dll and package\x64\d3d11.dll before compiling.
 [Setup]
 AppId=DirectXFix10-D3D11-Shim
