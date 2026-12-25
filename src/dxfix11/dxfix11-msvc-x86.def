@@ -1,0 +1,22 @@
+; MSVC x86 stdcall symbols include a leading underscore.  The linker resolves
+; the internal name on the right and publishes both public spellings on the left.
+LIBRARY d3d11
+EXPORTS
+    D3D11CreateDevice=_D3D11CreateDevice@40
+    D3D11CreateDevice@40=_D3D11CreateDevice@40
+    D3D11CreateDeviceAndSwapChain=_D3D11CreateDeviceAndSwapChain@48
+    D3D11CreateDeviceAndSwapChain@48=_D3D11CreateDeviceAndSwapChain@48
+    D3D11CoreCreateDevice=_D3D11CoreCreateDevice@40
+    D3D11CoreCreateDevice@40=_D3D11CoreCreateDevice@40
+    D3D11CoreCreateLayeredDevice=_D3D11CoreCreateLayeredDevice@20
+    D3D11CoreCreateLayeredDevice@20=_D3D11CoreCreateLayeredDevice@20
+    D3D11CoreGetLayeredDeviceSize=_D3D11CoreGetLayeredDeviceSize@8
+    D3D11CoreGetLayeredDeviceSize@8=_D3D11CoreGetLayeredDeviceSize@8
+    D3D11CoreRegisterLayers=_D3D11CoreRegisterLayers@8
+    D3D11CoreRegisterLayers@8=_D3D11CoreRegisterLayers@8
+    D3D11On12CreateDevice=_D3D11On12CreateDevice@40
+    D3D11On12CreateDevice@40=_D3D11On12CreateDevice@40
+    OpenAdapter10=_OpenAdapter10@4
+    OpenAdapter10@4=_OpenAdapter10@4
+    OpenAdapter10_2=_OpenAdapter10_2@4
+    OpenAdapter10_2@4=_OpenAdapter10_2@4
