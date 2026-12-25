@@ -88,13 +88,16 @@ jobs:
           if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) {
               throw "Inno Setup compiler not found: $iscc"
           }
-          $output = & $iscc 'installer\dxfix-setup.iss' 2>&1
+          & $iscc 'installer\dxfix-setup.iss' > inno-build.log 2>&1
           $isccExit = $LASTEXITCODE
           if ($isccExit -ne 0) {
               [Console]::WriteLine("::error::ISCC exit code: $isccExit")
-              @($output) | ForEach-Object {
-                  $text = $_.ToString().Replace('%', '%25').Replace("`r", '').Replace("`n", '')
-                  [Console]::WriteLine("::error::$text")
+              if (Test-Path -LiteralPath inno-build.log) {
+                  $lines = @(Get-Content -LiteralPath inno-build.log)
+                  $lines | Select-Object -Last 50 | ForEach-Object {
+                      $text = $_.ToString().Replace('%', '%25').Replace("`r", '').Replace("`n", '')
+                      [Console]::WriteLine("::error::$text")
+                  }
               }
               exit $isccExit
           }
