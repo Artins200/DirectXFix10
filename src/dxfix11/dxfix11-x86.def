@@ -1,0 +1,23 @@
+; MinGW/ELF-style COFF symbol names used by the x86 Windows import library.
+; Keep both forms: applications commonly resolve the undecorated name through
+; GetProcAddress, while stdcall import libraries use the decorated name.
+LIBRARY d3d11
+EXPORTS
+    D3D11CreateDevice=D3D11CreateDevice@40
+    D3D11CreateDevice@40=D3D11CreateDevice@40
+    D3D11CreateDeviceAndSwapChain=D3D11CreateDeviceAndSwapChain@48
+    D3D11CreateDeviceAndSwapChain@48=D3D11CreateDeviceAndSwapChain@48
+    D3D11CoreCreateDevice=D3D11CoreCreateDevice@40
+    D3D11CoreCreateDevice@40=D3D11CoreCreateDevice@40
+    D3D11CoreCreateLayeredDevice=D3D11CoreCreateLayeredDevice@20
+    D3D11CoreCreateLayeredDevice@20=D3D11CoreCreateLayeredDevice@20
+    D3D11CoreGetLayeredDeviceSize=D3D11CoreGetLayeredDeviceSize@8
+    D3D11CoreGetLayeredDeviceSize@8=D3D11CoreGetLayeredDeviceSize@8
+    D3D11CoreRegisterLayers=D3D11CoreRegisterLayers@8
+    D3D11CoreRegisterLayers@8=D3D11CoreRegisterLayers@8
+    D3D11On12CreateDevice=D3D11On12CreateDevice@40
+    D3D11On12CreateDevice@40=D3D11On12CreateDevice@40
+    OpenAdapter10=OpenAdapter10@4
+    OpenAdapter10@4=OpenAdapter10@4
+    OpenAdapter10_2=OpenAdapter10_2@4
+    OpenAdapter10_2@4=OpenAdapter10_2@4
