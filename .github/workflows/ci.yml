@@ -88,7 +88,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) {
               throw "Inno Setup compiler not found: $iscc"
           }
-          & $iscc 'installer\dxfix-setup.iss' > inno-build.log 2>&1
+          & $iscc --messages-jsonl --quiet 'installer\dxfix-setup.iss' > inno-build.log 2>&1
           $isccExit = $LASTEXITCODE
           if ($isccExit -ne 0) {
               [Console]::WriteLine("::error::ISCC exit code: $isccExit")
