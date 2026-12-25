@@ -49,7 +49,7 @@ var
   ScriptPath: String;
   PowerShellPath: String;
   LogPath: String;
-  LogContents: String;
+  LogContents: AnsiString;
 begin
   Result := '';
   if WizardIsTaskSelected('installdirectx') then
@@ -68,13 +68,13 @@ begin
       begin
         Result := 'Не удалось запустить установку DirectX.';
         if LoadStringFromFile(LogPath, LogContents) then
-          Result := Result + #13#10 + LogContents;
+          Result := Result + #13#10 + String(LogContents);
       end
       else if ResultCode <> 0 then
       begin
         Result := 'Установка DirectX завершилась с кодом ' + IntToStr(ResultCode) + '.';
         if LoadStringFromFile(LogPath, LogContents) then
-          Result := Result + #13#10 + LogContents;
+          Result := Result + #13#10 + String(LogContents);
       end;
     finally
       WizardForm.PreparingLabel.Caption := '';
