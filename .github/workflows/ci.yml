@@ -101,6 +101,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: dxfix11-*
@@ -125,11 +126,13 @@ jobs:
           try {
               $output = & python scripts/publish_release.py 2>&1
               $publishExit = $LASTEXITCODE
-              @($output) | ForEach-Object {
-                  $text = $_.ToString().Replace('%', '%25').Replace("`r", '').Replace("`n", '')
-                  [Console]::WriteLine("::error::$text")
+              if ($publishExit -ne 0) {
+                  @($output) | ForEach-Object {
+                      $text = $_.ToString().Replace('%', '%25').Replace("`r", '').Replace("`n", '')
+                      [Console]::WriteLine("::error::$text")
+                  }
+                  exit $publishExit
               }
-              if ($publishExit -ne 0) { exit $publishExit }
           } catch {
               [Console]::WriteLine("::error::$($_.Exception.Message)")
               exit 1
