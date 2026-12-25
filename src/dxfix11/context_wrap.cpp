@@ -149,7 +149,7 @@ HRESULT STDMETHODCALLTYPE ContextWrapper::GetData(ID3D11Asynchronous *pAsync, vo
     return real_->GetData(pAsync, pData, DataSize, GetDataFlags);
 }
 
-void STDMETHODCALLTYPE ContextWrapper::SetPredication(ID3D11Predicate *pPredicate, WINBOOL PredicateValue) {
+void STDMETHODCALLTYPE ContextWrapper::SetPredication(ID3D11Predicate *pPredicate, BOOL PredicateValue) {
     real_->SetPredication(pPredicate, PredicateValue);
 }
 
@@ -261,7 +261,7 @@ void STDMETHODCALLTYPE ContextWrapper::ResolveSubresource(ID3D11Resource *pDstRe
     real_->ResolveSubresource(pDstResource, DstSubresource, pSrcResource, SrcSubresource, Format);
 }
 
-void STDMETHODCALLTYPE ContextWrapper::ExecuteCommandList(ID3D11CommandList *pCommandList, WINBOOL RestoreContextState) {
+void STDMETHODCALLTYPE ContextWrapper::ExecuteCommandList(ID3D11CommandList *pCommandList, BOOL RestoreContextState) {
     real_->ExecuteCommandList(pCommandList, RestoreContextState);
 }
 
@@ -373,7 +373,7 @@ void STDMETHODCALLTYPE ContextWrapper::VSGetSamplers(UINT StartSlot, UINT NumSam
     real_->VSGetSamplers(StartSlot, NumSamplers, ppSamplers);
 }
 
-void STDMETHODCALLTYPE ContextWrapper::GetPredication(ID3D11Predicate **ppPredicate, WINBOOL *pPredicateValue) {
+void STDMETHODCALLTYPE ContextWrapper::GetPredication(ID3D11Predicate **ppPredicate, BOOL *pPredicateValue) {
     real_->GetPredication(ppPredicate, pPredicateValue);
 }
 
@@ -485,7 +485,7 @@ UINT STDMETHODCALLTYPE ContextWrapper::GetContextFlags() {
     return real_->GetContextFlags();
 }
 
-HRESULT STDMETHODCALLTYPE ContextWrapper::FinishCommandList(WINBOOL RestoreDeferredContextState, ID3D11CommandList **ppCommandList) {
+HRESULT STDMETHODCALLTYPE ContextWrapper::FinishCommandList(BOOL RestoreDeferredContextState, ID3D11CommandList **ppCommandList) {
     return real_->FinishCommandList(RestoreDeferredContextState, ppCommandList);
 }
 }  // namespace dxfix

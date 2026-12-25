@@ -125,7 +125,7 @@ public:
     void STDMETHODCALLTYPE Begin(ID3D11Asynchronous *pAsync) override;
     void STDMETHODCALLTYPE End(ID3D11Asynchronous *pAsync) override;
     HRESULT STDMETHODCALLTYPE GetData(ID3D11Asynchronous *pAsync, void *pData, UINT DataSize, UINT GetDataFlags) override;
-    void STDMETHODCALLTYPE SetPredication(ID3D11Predicate *pPredicate, WINBOOL PredicateValue) override;
+    void STDMETHODCALLTYPE SetPredication(ID3D11Predicate *pPredicate, BOOL PredicateValue) override;
     void STDMETHODCALLTYPE GSSetShaderResources(UINT StartSlot, UINT NumViews, ID3D11ShaderResourceView *const *ppShaderResourceViews) override;
     void STDMETHODCALLTYPE GSSetSamplers(UINT StartSlot, UINT NumSamplers, ID3D11SamplerState *const *ppSamplers) override;
     void STDMETHODCALLTYPE OMSetRenderTargets(UINT NumViews, ID3D11RenderTargetView *const *ppRenderTargetViews, ID3D11DepthStencilView *pDepthStencilView) override;
@@ -153,7 +153,7 @@ public:
     void STDMETHODCALLTYPE SetResourceMinLOD(ID3D11Resource *pResource, FLOAT MinLOD) override;
     FLOAT STDMETHODCALLTYPE GetResourceMinLOD(ID3D11Resource *pResource) override;
     void STDMETHODCALLTYPE ResolveSubresource(ID3D11Resource *pDstResource, UINT DstSubresource, ID3D11Resource *pSrcResource, UINT SrcSubresource, DXGI_FORMAT Format) override;
-    void STDMETHODCALLTYPE ExecuteCommandList(ID3D11CommandList *pCommandList, WINBOOL RestoreContextState) override;
+    void STDMETHODCALLTYPE ExecuteCommandList(ID3D11CommandList *pCommandList, BOOL RestoreContextState) override;
     void STDMETHODCALLTYPE HSSetShaderResources(UINT StartSlot, UINT NumViews, ID3D11ShaderResourceView *const *ppShaderResourceViews) override;
     void STDMETHODCALLTYPE HSSetShader(ID3D11HullShader *pHullShader, ID3D11ClassInstance *const *ppClassInstances, UINT NumClassInstances) override;
     void STDMETHODCALLTYPE HSSetSamplers(UINT StartSlot, UINT NumSamplers, ID3D11SamplerState *const *ppSamplers) override;
@@ -181,7 +181,7 @@ public:
     void STDMETHODCALLTYPE IAGetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY *pTopology) override;
     void STDMETHODCALLTYPE VSGetShaderResources(UINT StartSlot, UINT NumViews, ID3D11ShaderResourceView **ppShaderResourceViews) override;
     void STDMETHODCALLTYPE VSGetSamplers(UINT StartSlot, UINT NumSamplers, ID3D11SamplerState **ppSamplers) override;
-    void STDMETHODCALLTYPE GetPredication(ID3D11Predicate **ppPredicate, WINBOOL *pPredicateValue) override;
+    void STDMETHODCALLTYPE GetPredication(ID3D11Predicate **ppPredicate, BOOL *pPredicateValue) override;
     void STDMETHODCALLTYPE GSGetShaderResources(UINT StartSlot, UINT NumViews, ID3D11ShaderResourceView **ppShaderResourceViews) override;
     void STDMETHODCALLTYPE GSGetSamplers(UINT StartSlot, UINT NumSamplers, ID3D11SamplerState **ppSamplers) override;
     void STDMETHODCALLTYPE OMGetRenderTargets(UINT NumViews, ID3D11RenderTargetView **ppRenderTargetViews, ID3D11DepthStencilView **ppDepthStencilView) override;
@@ -209,7 +209,7 @@ public:
     void STDMETHODCALLTYPE Flush() override;
     D3D11_DEVICE_CONTEXT_TYPE STDMETHODCALLTYPE GetType() override;
     UINT STDMETHODCALLTYPE GetContextFlags() override;
-    HRESULT STDMETHODCALLTYPE FinishCommandList(WINBOOL RestoreDeferredContextState, ID3D11CommandList **ppCommandList) override;
+    HRESULT STDMETHODCALLTYPE FinishCommandList(BOOL RestoreDeferredContextState, ID3D11CommandList **ppCommandList) override;
 private:
     StubLifetime* lifetime_;
 };
@@ -570,7 +570,7 @@ HRESULT STDMETHODCALLTYPE StubContext::GetData(ID3D11Asynchronous *pAsync, void 
         return E_FAIL;
 }
 
-void STDMETHODCALLTYPE StubContext::SetPredication(ID3D11Predicate *pPredicate, WINBOOL PredicateValue) {
+void STDMETHODCALLTYPE StubContext::SetPredication(ID3D11Predicate *pPredicate, BOOL PredicateValue) {
         // Intentionally a no-op.
 }
 
@@ -682,7 +682,7 @@ void STDMETHODCALLTYPE StubContext::ResolveSubresource(ID3D11Resource *pDstResou
         // Intentionally a no-op.
 }
 
-void STDMETHODCALLTYPE StubContext::ExecuteCommandList(ID3D11CommandList *pCommandList, WINBOOL RestoreContextState) {
+void STDMETHODCALLTYPE StubContext::ExecuteCommandList(ID3D11CommandList *pCommandList, BOOL RestoreContextState) {
         // Intentionally a no-op.
 }
 
@@ -804,7 +804,7 @@ void STDMETHODCALLTYPE StubContext::VSGetSamplers(UINT StartSlot, UINT NumSample
         ClearPointers(ppSamplers, NumSamplers);
 }
 
-void STDMETHODCALLTYPE StubContext::GetPredication(ID3D11Predicate **ppPredicate, WINBOOL *pPredicateValue) {
+void STDMETHODCALLTYPE StubContext::GetPredication(ID3D11Predicate **ppPredicate, BOOL *pPredicateValue) {
         if (ppPredicate != nullptr) *ppPredicate = nullptr;
         if (pPredicateValue != nullptr) *pPredicateValue = {};
 }
@@ -929,7 +929,7 @@ UINT STDMETHODCALLTYPE StubContext::GetContextFlags() {
         return 0;
 }
 
-HRESULT STDMETHODCALLTYPE StubContext::FinishCommandList(WINBOOL RestoreDeferredContextState, ID3D11CommandList **ppCommandList) {
+HRESULT STDMETHODCALLTYPE StubContext::FinishCommandList(BOOL RestoreDeferredContextState, ID3D11CommandList **ppCommandList) {
         if (ppCommandList != nullptr) *ppCommandList = nullptr;
         return E_FAIL;
 }

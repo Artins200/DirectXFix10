@@ -27,36 +27,6 @@ jobs:
         run: cmake -S . -B "build-${{ matrix.name }}" -A "${{ matrix.arch }}" -DCMAKE_BUILD_TYPE=Release -DDXFIX_BUILD_TESTS=ON
       - name: Build
         run: cmake --build "build-${{ matrix.name }}" --config Release --parallel 2
-      - name: Diagnose build failure
-        if: failure()
-        shell: pwsh
-        run: |
-          try {
-            $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-            $install = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath
-            if ($LASTEXITCODE -ne 0 -or -not $install) { throw 'Visual Studio installation not found' }
-            $msbuild = Join-Path $install 'MSBuild\Current\Bin\amd64\MSBuild.exe'
-            [Console]::WriteLine("MSBuild: $msbuild")
-            & $msbuild "build-${{ matrix.name }}/ALL_BUILD.vcxproj" `
-              /p:Configuration=Release /p:Platform=${{ matrix.arch }} /v:diag /m:1 `
-              > build-diagnostic.log 2>&1
-            $buildExit = $LASTEXITCODE
-            $lines = @(Get-Content build-diagnostic.log)
-            [Console]::WriteLine("MSBuild exit: $buildExit; diagnostic lines: $($lines.Count)")
-            $errors = @($lines | Where-Object {
-              $_ -match 'error (C|LNK|MSB)[0-9]+|fatal error|error :|\.cpp\([0-9]+,[0-9]+\): error|\.h\([0-9]+,[0-9]+\): error'
-            })
-            $selected = @($errors | Select-Object -First 45)
-            if ($selected.Count -eq 0) { $selected = @($lines | Select-Object -Last 20) }
-            [Console]::WriteLine("::error::MSBuild exit: $buildExit; diagnostic lines: $($lines.Count)")
-            foreach ($item in $selected) {
-              $text = $item.ToString().Replace('%', '%25').Replace("`r", '').Replace("`n", '')
-              [Console]::WriteLine("::error::$text")
-            }
-          } catch {
-            [Console]::WriteLine("::error::$($_.Exception.Message.Replace('%', '%25'))")
-          }
-          exit 0
       - name: Test
         run: ctest --test-dir "build-${{ matrix.name }}" -C Release --output-on-failure
       - name: Check PE exports and imports
