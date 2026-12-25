@@ -32,11 +32,11 @@ jobs:
         shell: pwsh
         run: |
           try {
-            $cacheLine = Get-Content "build-${{ matrix.name }}/CMakeCache.txt" |
-              Where-Object { $_ -match '^CMAKE_MAKE_PROGRAM:FILEPATH=' } |
-              Select-Object -First 1
-            if (-not $cacheLine) { throw 'CMAKE_MAKE_PROGRAM not found' }
-            $msbuild = $cacheLine.Substring($cacheLine.IndexOf('=') + 1)
+            $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+            $install = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath
+            if ($LASTEXITCODE -ne 0 -or -not $install) { throw 'Visual Studio installation not found' }
+            $msbuild = Join-Path $install 'MSBuild\Current\Bin\amd64\MSBuild.exe'
+            [Console]::WriteLine("MSBuild: $msbuild")
             & $msbuild "build-${{ matrix.name }}/ALL_BUILD.vcxproj" `
               /p:Configuration=Release /p:Platform=${{ matrix.arch }} /v:diag /m:1 `
               > build-diagnostic.log 2>&1
