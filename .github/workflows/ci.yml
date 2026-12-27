@@ -112,6 +112,8 @@ jobs:
               foreach ($line in $lines) { Report $Name $line }
           }
           $exitCode = 1
+          $setupLog = Join-Path $env:GITHUB_WORKSPACE 'setup-smoke.log'
+          $logs = @()
           try {
               $setup = Join-Path $env:GITHUB_WORKSPACE 'release\dxfix-setup.exe'
               $setupLog = Join-Path $env:GITHUB_WORKSPACE 'setup-smoke.log'
@@ -123,20 +125,12 @@ jobs:
               $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
               $exitCode = $process.ExitCode
               Report 'SMOKE_RESULT' @{ ExitCode = $exitCode; Temp = $unicodeTemp; SetupLog = $setupLog }
-              if ($exitCode -ne 0) {
-                  Emit-Log 'SMOKE_SETUP_LOG' $setupLog 'DirectX|directx|PowerShell|Extracting|Creating directory|Error|error|Failed|failed|exit|Installation' 60
-                  $installerLogs = @(Get-ChildItem -LiteralPath $unicodeTemp -Recurse -Filter 'directx-install.log' -ErrorAction SilentlyContinue)
-                  foreach ($log in $installerLogs) { Emit-Log 'SMOKE_INSTALLER_LOG' $log.FullName '.*' 60 }
-                  $logs = @(
-                      Join-Path $env:SystemRoot 'DXError.log',
-                      Join-Path $env:SystemRoot 'Logs\DXError.log',
-                      Join-Path $env:SystemRoot 'DirectX.log',
-                      Join-Path $env:SystemRoot 'Logs\DirectX.log'
-                  )
-                  foreach ($log in $logs) {
-                      Emit-Log 'SMOKE_DIRECTX_LOG' $log 'Installation ended|Installation succeeded|failed|Failed|error|Error|GetCORVersion|CreateProcess' 30
-                  }
-              }
+              $logs = @(
+                  Join-Path $env:SystemRoot 'DXError.log',
+                  Join-Path $env:SystemRoot 'Logs\DXError.log',
+                  Join-Path $env:SystemRoot 'DirectX.log',
+                  Join-Path $env:SystemRoot 'Logs\DirectX.log'
+              )
           } catch {
               Report 'SMOKE_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
               $exitCode = 1
