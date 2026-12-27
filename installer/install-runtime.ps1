@@ -68,10 +68,14 @@ function Write-DirectXDiagnostics {
 $uri = 'https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe'
 $expectedSha256 = '053F76DCBB28802E23341B6A787E3B0791C0FA5C8D4D011B1044172DBF89C73B'
 $id = [Guid]::NewGuid().ToString('N')
-# The June 2010 IExpress extractor is a legacy ANSI application.  Keep its
-# target path ASCII-only even when the user's TEMP directory contains Cyrillic.
-# The script log may still use TEMP because PowerShell handles Unicode paths.
+# The June 2010 IExpress extractor and DXSETUP are legacy ANSI applications.
+# DXSETUP itself calls GetTempFileName(), so its TEMP/TMP must also be ASCII-only.
+# Keep the original Unicode TEMP for the PowerShell log, which handles it correctly.
 $workRoot = Join-Path $env:SystemRoot 'Temp'
+$userTemp = $env:TEMP
+$userTmp = $env:TMP
+$env:TEMP = $workRoot
+$env:TMP = $workRoot
 $setup = Join-Path $workRoot ("dxfix11-directx-" + $id + '.exe')
 $extract = Join-Path $workRoot ("dxfix11-directx-" + $id)
 
@@ -131,7 +135,7 @@ try {
         (Join-Path $env:SystemRoot 'Logs\DirectX.log'),
         (Join-Path $env:SystemRoot 'DirectX.log')
     )
-    if ($env:TEMP) { $directXLogPaths += Join-Path $env:TEMP 'DirectX.log' }
+    if ($userTemp) { $directXLogPaths += Join-Path $userTemp 'DirectX.log' }
     $directXLogBefore = @{}
     foreach ($path in $directXLogPaths) {
         $directXLogBefore[$path] = Get-LogState $path
@@ -187,4 +191,8 @@ finally {
     if (Test-Path -LiteralPath $extract) {
         Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue
     }
+    if ($null -ne $userTemp) { $env:TEMP = $userTemp }
+    else { Remove-Item Env:TEMP -ErrorAction SilentlyContinue }
+    if ($null -ne $userTmp) { $env:TMP = $userTmp }
+    else { Remove-Item Env:TMP -ErrorAction SilentlyContinue }
 }

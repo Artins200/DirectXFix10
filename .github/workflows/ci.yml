@@ -126,10 +126,10 @@ jobs:
               $exitCode = $process.ExitCode
               Report 'SMOKE_RESULT' @{ ExitCode = $exitCode; Temp = $unicodeTemp; SetupLog = $setupLog }
               $logs = @(
-                  Join-Path $env:SystemRoot 'DXError.log',
-                  Join-Path $env:SystemRoot 'Logs\DXError.log',
-                  Join-Path $env:SystemRoot 'DirectX.log',
-                  Join-Path $env:SystemRoot 'Logs\DirectX.log'
+                  $env:SystemRoot + '\DXError.log',
+                  $env:SystemRoot + '\Logs\DXError.log',
+                  $env:SystemRoot + '\DirectX.log',
+                  $env:SystemRoot + '\Logs\DirectX.log'
               )
           } catch {
               Report 'SMOKE_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }

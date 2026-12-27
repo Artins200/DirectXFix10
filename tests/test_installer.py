@@ -45,8 +45,9 @@ def main() -> int:
     require("'/q'" in runtime.lower(), "runtime installer must use the documented extraction switch")
     require('-TimeoutSec' in runtime,
             "runtime downloads must time out so a stalled connection cannot hang setup")
-    require("Join-Path $env:SystemRoot 'Temp'" in runtime,
-            "legacy IExpress extraction must use an ASCII-only working directory")
+    require("Join-Path $env:SystemRoot 'Temp'" in runtime and
+            '$env:TEMP = $workRoot' in runtime and '$env:TMP = $workRoot' in runtime,
+            "legacy extractor and DXSETUP must both use an ASCII-only TEMP/TMP")
     require('Installation ended with value 0 = Installation succeeded' in runtime,
             "DXSETUP exit code alone must not be treated as proof of success")
     require("Join-Path $env:SystemRoot 'Logs\\DirectX.log'" in runtime,
