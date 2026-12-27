@@ -11,6 +11,37 @@ function Write-Log {
     Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
 }
 
+function Get-LogState {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    $item = Get-Item -LiteralPath $Path
+    return @{ Length = $item.Length; LastWriteTimeUtc = $item.LastWriteTimeUtc }
+}
+
+function Read-LogDelta {
+    param([string]$Path, [object]$Before)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
+    $after = Get-Item -LiteralPath $Path
+    if ($null -ne $Before -and $after.Length -eq $Before.Length -and
+        $after.LastWriteTimeUtc -eq $Before.LastWriteTimeUtc) {
+        return ''
+    }
+    $offset = 0
+    if ($null -ne $Before -and $after.Length -gt $Before.Length) {
+        $offset = [int]$Before.Length
+    }
+    $stream = [System.IO.File]::Open(
+        $Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
+        [System.IO.FileShare]::ReadWrite)
+    try {
+        $stream.Position = $offset
+        $reader = New-Object System.IO.StreamReader $stream
+        try { return $reader.ReadToEnd() }
+        finally { $reader.Dispose() }
+    }
+    finally { $stream.Dispose() }
+}
+
 # Use Microsoft's offline June 2010 redistributable.  Unlike the web installer,
 # this package does not download components while DXSETUP is running.  It only
 # installs legacy side-by-side components; it does not replace the Direct3D 11
@@ -74,13 +105,66 @@ try {
     }
 
     # DXSETUP needs the other extracted cabinet files in its working directory.
+    # Some legacy versions can return 0 after an internal error, so retain a
+    # snapshot and require a new final success result in DirectX.log as well.
     $stage = 'setup'
+    $directXLogPaths = @(
+        (Join-Path $env:SystemRoot 'Logs\DirectX.log'),
+        (Join-Path $env:SystemRoot 'DirectX.log')
+    )
+    if ($env:TEMP) { $directXLogPaths += Join-Path $env:TEMP 'DirectX.log' }
+    $directXLogBefore = @{}
+    foreach ($path in $directXLogPaths) {
+        $directXLogBefore[$path] = Get-LogState $path
+    }
+
     Write-Log "Starting DXSETUP.exe from $extract."
     $process = Start-Process -FilePath $dxSetup -ArgumentList '/silent' -WorkingDirectory $extract -Wait -PassThru
     Write-Log "DXSETUP.exe returned exit code $($process.ExitCode)."
     if ($process.ExitCode -notin @(0, 3010)) {
         throw "DirectX setup returned exit code $($process.ExitCode)."
     }
+
+    $successFound = $false
+    $failureFound = $false
+    foreach ($path in $directXLogPaths) {
+        $before = $directXLogBefore[$path]
+        $after = Get-LogState $path
+        if ($null -eq $after) { continue }
+        if ($null -ne $before -and $after.Length -eq $before.Length -and
+            $after.LastWriteTimeUtc -eq $before.LastWriteTimeUtc) {
+            continue
+        }
+        $newLog = Read-LogDelta $path $before
+        $results = @($newLog -split "`r?`n" | Where-Object {
+            $_ -match 'Installation ended with value'
+        })
+        foreach ($result in $results) {
+            if ($result -match 'Installation ended with value 0 = Installation succeeded') {
+                $successFound = $true
+            } else {
+                $failureFound = $true
+            }
+        }
+    }
+    if ($failureFound -or -not $successFound) {
+        $diagnosticLines = @()
+        $errorLogPaths = @(
+            (Join-Path $env:SystemRoot 'Logs\DXError.log'),
+            (Join-Path $env:SystemRoot 'DXError.log'),
+            (Join-Path $env:SystemRoot 'Logs\DirectX.log'),
+            (Join-Path $env:SystemRoot 'DirectX.log')
+        )
+        foreach ($path in $errorLogPaths) {
+            if (Test-Path -LiteralPath $path -PathType Leaf) {
+                $diagnosticLines += @([System.IO.File]::ReadAllText($path) -split "`r?`n" | Select-Object -Last 12)
+            }
+        }
+        Write-Log 'DXSETUP did not report a successful final result in DirectX.log.'
+        foreach ($line in $diagnosticLines) { Write-Log $line }
+        throw 'DXSETUP did not report successful completion; see DirectX.log and DXError.log.'
+    }
+    Write-Log 'DXSETUP reported Installation succeeded in DirectX.log.'
     Write-Log 'Official offline DirectX End-User Runtime installation completed.'
 }
 catch {

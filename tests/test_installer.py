@@ -45,6 +45,12 @@ def main() -> int:
     require("'/q'" in runtime.lower(), "runtime installer must use the documented extraction switch")
     require('-TimeoutSec' in runtime,
             "runtime downloads must time out so a stalled connection cannot hang setup")
+    require("Join-Path $env:SystemRoot 'Temp'" in runtime,
+            "legacy IExpress extraction must use an ASCII-only working directory")
+    require('Installation ended with value 0 = Installation succeeded' in runtime,
+            "DXSETUP exit code alone must not be treated as proof of success")
+    require("Join-Path $env:SystemRoot 'Logs\\DirectX.log'" in runtime,
+            "runtime verification must inspect the Windows Logs DirectX.log")
     require('Source: "install-runtime.ps1"; DestDir: "{tmp}"; '
             'Flags: dontcopy noencryption' in setup,
             "runtime script must be available to PrepareToInstall")
