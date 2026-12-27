@@ -1,0 +1,96 @@
+name: Installer diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install archive reader
+        shell: cmd
+        run: choco install 7zip --no-progress --yes
+      - name: Collect installer diagnostics
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $root = Join-Path $env:GITHUB_WORKSPACE 'diagnostic'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $asset = Join-Path $root 'dxfix-setup-v0.1.0.exe'
+          $extract = Join-Path $root 'extracted'
+          $setupLog = Join-Path $root 'setup.log'
+          $uri = 'https://github.com/Artins200/DirectXFix10/releases/download/v0.1.0/dxfix-setup.exe'
+          $expectedHash = '21c98a0f10991c2d080c874941ca267204980b2a470266f742032b8c687f9e21'
+          $report = @{}
+          function Emit-Report([string]$Name, [object]$Value) {
+              $json = $Value | ConvertTo-Json -Compress -Depth 6
+              $json = $json.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
+              Write-Host "::warning::$Name $json"
+          }
+          try {
+              Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $asset
+              $report.release = @{
+                  Size = (Get-Item -LiteralPath $asset).Length
+                  SHA256 = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash
+                  HashMatchesRelease = ((Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash -eq $expectedHash)
+              }
+              $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
+              if ($sevenZip) {
+                  & $sevenZip.Source x $asset -o$extract -y | Out-Null
+                  $report.archive = @{ ExitCode = $LASTEXITCODE }
+                  $embedded = Get-ChildItem -LiteralPath $extract -Recurse -Filter 'install-runtime.ps1' -File -ErrorAction SilentlyContinue
+                  if ($embedded) {
+                      $report.embeddedScript = @{
+                          Path = $embedded[0].FullName
+                          SHA256 = (Get-FileHash -LiteralPath $embedded[0].FullName -Algorithm SHA256).Hash
+                          Content = [System.IO.File]::ReadAllText($embedded[0].FullName)
+                      }
+                  } else {
+                      $report.embeddedScript = @{ Found = $false }
+                  }
+              } else {
+                  $report.archive = @{ Error = '7z.exe not found' }
+              }
+              $beforeLogs = @{}
+              foreach ($name in @('DXError.log', 'DirectX.log', 'Logs\DirectX.log')) {
+                  $path = Join-Path $env:SystemRoot $name
+                  if (Test-Path -LiteralPath $path) {
+                      $beforeLogs[$name] = [System.IO.File]::ReadAllText($path)
+                  }
+              }
+              $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
+              $process = Start-Process -FilePath $asset -ArgumentList $arguments -Wait -PassThru
+              $report.setup = @{ ExitCode = $process.ExitCode; LogExists = (Test-Path -LiteralPath $setupLog) }
+              if (Test-Path -LiteralPath $setupLog) {
+                  $report.setup.LogTail = [System.IO.File]::ReadAllText($setupLog) -split "`r?`n" | Select-Object -Last 100
+              }
+              $afterLogs = @{}
+              foreach ($name in @('DXError.log', 'DirectX.log', 'Logs\DirectX.log')) {
+                  $path = Join-Path $env:SystemRoot $name
+                  if (Test-Path -LiteralPath $path) {
+                      $afterLogs[$name] = [System.IO.File]::ReadAllText($path) -split "`r?`n" | Select-Object -Last 160
+                  }
+              }
+              $report.windowsLogs = $afterLogs
+              $report.environment = @{
+                  OS = (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + (Get-CimInstance Win32_OperatingSystem).Version
+                  PowerShell = $PSVersionTable.PSVersion.ToString()
+                  TEMP = $env:TEMP
+                  TMP = $env:TMP
+                  TempPath = [System.IO.Path]::GetTempPath()
+                  SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol.ToString()
+                  Proxy = [System.Net.WebRequest]::GetSystemWebProxy().GetProxy($uri).ToString()
+              }
+              try {
+                  $report.dotNet35 = Get-WindowsOptionalFeature -Online -FeatureName NetFx3 | Select-Object FeatureName,State
+              } catch {
+                  $report.dotNet35 = @{ Error = $_.Exception.Message }
+              }
+          } catch {
+              $report.fatal = @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
+          }
+          Emit-Report 'DIAGNOSTIC_REPORT' $report
