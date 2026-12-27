@@ -32,11 +32,16 @@ try {
     for ($attempt = 1; $attempt -le 3 -and -not $downloaded; $attempt++) {
         try {
             Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
-            Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $setup
+            # A stalled connection must not leave PrepareToInstall waiting forever.
+            # PowerShell 5.1 supports TimeoutSec; the hash check below still rejects
+            # truncated or substituted packages after a completed response.
+            Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $setup -TimeoutSec 60
+            Write-Log "Download attempt $attempt completed."
 
             # Pin the official Microsoft package so a truncated or substituted
             # download is rejected without a network-dependent signature check.
             $actualSha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+            Write-Log "Download attempt $attempt SHA-256: $actualSha256"
             if ($actualSha256 -ne $expectedSha256) {
                 throw 'The downloaded DirectX package has an unexpected SHA-256 hash.'
             }
@@ -49,6 +54,7 @@ try {
     }
 
     $stage = 'extraction'
+    Write-Log 'Extracting the official DirectX package.'
     New-Item -ItemType Directory -Path $extract -Force | Out-Null
     # Keep literal quotes in the argument: Start-Process does not quote
     # array elements automatically, and TEMP may contain spaces.
@@ -65,7 +71,9 @@ try {
 
     # DXSETUP needs the other extracted cabinet files in its working directory.
     $stage = 'setup'
+    Write-Log "Starting DXSETUP.exe from $extract."
     $process = Start-Process -FilePath $dxSetup -ArgumentList '/silent' -WorkingDirectory $extract -Wait -PassThru
+    Write-Log "DXSETUP.exe returned exit code $($process.ExitCode)."
     if ($process.ExitCode -notin @(0, 3010)) {
         throw "DirectX setup returned exit code $($process.ExitCode)."
     }

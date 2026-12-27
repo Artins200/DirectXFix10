@@ -43,6 +43,8 @@ def main() -> int:
     require('DXSETUP.exe' in runtime and '/silent' in runtime.lower(),
             "runtime installer must extract and run DXSETUP silently")
     require("'/q'" in runtime.lower(), "runtime installer must use the documented extraction switch")
+    require('-TimeoutSec' in runtime,
+            "runtime downloads must time out so a stalled connection cannot hang setup")
     require('Source: "install-runtime.ps1"; DestDir: "{tmp}"; '
             'Flags: dontcopy noencryption' in setup,
             "runtime script must be available to PrepareToInstall")
