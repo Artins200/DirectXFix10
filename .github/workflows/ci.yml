@@ -7,20 +7,23 @@ permissions:
   contents: read
 
 jobs:
-  release-check:
+  unicode-timeout-test:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Scan release and test Unicode temp path
+      - name: Test Unicode temp path with timeout
         shell: powershell
         run: |
-          Write-Host '::warning::RELEASE_CHECK_START'
           $ErrorActionPreference = 'Continue'
           function Emit-Report([string]$Name, [object]$Value) {
-              $json = $Value | ConvertTo-Json -Compress -Depth 4
+              $json = $Value | ConvertTo-Json -Compress -Depth 5
               $json = $json.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
               if ($json.Length -gt 3500) { $json = $json.Substring(0, 3500) + '...TRUNCATED' }
               Write-Host "::warning::$Name $json"
+          }
+          function Get-Tail([string]$Path, [int]$Count) {
+              if (-not (Test-Path -LiteralPath $Path)) { return @() }
+              return @([System.IO.File]::ReadAllText($Path) -split "`r?`n" | Select-Object -Last $Count)
           }
           try {
               $unicodeName = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KLQtdGB0YI='))
@@ -32,33 +35,30 @@ jobs:
               New-Item -ItemType Directory -Force -Path $root | Out-Null
               $uri = 'https://github.com/Artins200/DirectXFix10/releases/download/v0.1.0/dxfix-setup.exe'
               Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $asset
-              $bytes = [System.IO.File]::ReadAllBytes($asset)
-              $ascii = [Text.Encoding]::ASCII.GetString($bytes)
-              $unicode = [Text.Encoding]::Unicode.GetString($bytes)
-              $markers = @('dxwebsetup.exe', 'directx_Jun2010_redist.exe', 'install-runtime.ps1', 'DXSETUP.exe', 'Invoke-WebRequest', 'Get-FileHash', 'PrepareToInstall')
-              $markersResult = @{}
-              foreach ($marker in $markers) {
-                  $markersResult[$marker] = @{
-                      ASCII = ($ascii.IndexOf($marker, [StringComparison]::OrdinalIgnoreCase) -ge 0)
-                      UTF16 = ($unicode.IndexOf($marker, [StringComparison]::OrdinalIgnoreCase) -ge 0)
-                  }
-              }
-              Emit-Report 'RELEASE_MARKERS' $markersResult
               $env:TEMP = $temp
               $env:TMP = $temp
               $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
-              $process = Start-Process -FilePath $asset -ArgumentList $arguments -Wait -PassThru
-              $result = @{ ExitCode = $process.ExitCode; Temp = $temp; LogExists = (Test-Path -LiteralPath $setupLog) }
-              if (Test-Path -LiteralPath $setupLog) {
-                  $lines = @([System.IO.File]::ReadAllText($setupLog) -split "`r?`n")
-                  $result.RelevantLog = @($lines | Where-Object { $_ -match 'PowerShell|DirectX|directx|Prepare|Process exit|Error|error|exit|Temp|temporary|Failed|failed' } | Select-Object -Last 25)
+              $process = Start-Process -FilePath $asset -ArgumentList $arguments -PassThru
+              $watch = [Diagnostics.Stopwatch]::StartNew()
+              while (-not $process.HasExited -and $watch.Elapsed.TotalSeconds -lt 120) {
+                  Start-Sleep -Seconds 5
               }
-              $dxError = Join-Path $env:SystemRoot 'DXError.log'
-              if (Test-Path -LiteralPath $dxError) {
-                  $result.DXErrorTail = @([System.IO.File]::ReadAllText($dxError) -split "`r?`n" | Select-Object -Last 20)
+              $timedOut = -not $process.HasExited
+              if ($timedOut) {
+                  & taskkill.exe /PID $process.Id /T /F | Out-Null
+                  $process.WaitForExit()
               }
-              Emit-Report 'UNICODE_PATH_TEST' $result
+              $result = @{
+                  TimedOut = $timedOut
+                  ExitCode = if ($process.HasExited) { $process.ExitCode } else { -1 }
+                  Temp = $temp
+                  LogExists = (Test-Path -LiteralPath $setupLog)
+                  SetupLogTail = Get-Tail $setupLog 45
+                  DXErrorTail = Get-Tail (Join-Path $env:SystemRoot 'DXError.log') 25
+                  DirectXTail = Get-Tail (Join-Path $env:SystemRoot 'DirectX.log') 25
+              }
+              Emit-Report 'UNICODE_TIMEOUT_RESULT' $result
           } catch {
-              Emit-Report 'RELEASE_CHECK_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
+              Emit-Report 'UNICODE_TIMEOUT_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
           }
           exit 0
