@@ -7,68 +7,44 @@ permissions:
   contents: read
 
 jobs:
-  isolate-unicode-script:
+  curl-download:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Run embedded script directly in Unicode temp path
+      - name: Download official package with curl
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
-          function Emit-Report([string]$Name, [object]$Value) {
-              $json = $Value | ConvertTo-Json -Compress -Depth 6
-              $json = $json.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
-              if ($json.Length -gt 3500) { $json = $json.Substring(0, 3500) + '...TRUNCATED' }
-              Write-Host "::warning::$Name $json"
+          $uri = 'https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe'
+          $path = Join-Path $env:TEMP 'directx-curl-test.exe'
+          Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+          Write-Host '::warning::CURL_DOWNLOAD_START'
+          & curl.exe -fL --retry 3 --connect-timeout 15 --max-time 120 -o $path $uri
+          $exit = $LASTEXITCODE
+          $result = @{ ExitCode = $exit; Exists = Test-Path -LiteralPath $path }
+          if (Test-Path -LiteralPath $path) {
+              $result.Length = (Get-Item -LiteralPath $path).Length
+              $result.SHA256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
           }
-          function Get-Tail([string]$Path, [int]$Count) {
-              if (-not (Test-Path -LiteralPath $Path)) { return @() }
-              return @([System.IO.File]::ReadAllText($Path) -split "`r?`n" | Select-Object -Last $Count)
-          }
-          function Get-ProcessSnapshot {
-              return @(& tasklist.exe /FO CSV /NH | Select-Object -First 80)
-          }
+          Write-Host ("::warning::CURL_DOWNLOAD_RESULT " + ($result | ConvertTo-Json -Compress))
+          exit 0
+  powershell-download:
+    runs-on: windows-latest
+    steps:
+      - name: Download official package with PowerShell
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $uri = 'https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe'
+          $path = Join-Path $env:TEMP 'directx-powershell-test.exe'
+          Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
           try {
-              $unicodeName = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KLQtdGB0YI='))
-              $root = 'C:\Dx Fix ' + $unicodeName
-              $temp = Join-Path $root 'Temp'
-              $script = Join-Path $root 'install-runtime.ps1'
-              $log = Join-Path $root 'directx-install.log'
-              New-Item -ItemType Directory -Force -Path $temp | Out-Null
-              New-Item -ItemType Directory -Force -Path $root | Out-Null
-              Copy-Item -LiteralPath 'installer/install-runtime.ps1' -Destination $script -Force
-              $env:TEMP = $temp
-              $env:TMP = $temp
-              $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-              $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" -LogFile "' + $log + '"'
-              $process = Start-Process -FilePath $powershell -ArgumentList $arguments -PassThru
-              $watch = [Diagnostics.Stopwatch]::StartNew()
-              $snapshotTaken = $false
-              while (-not $process.HasExited -and $watch.Elapsed.TotalSeconds -lt 90) {
-                  if (-not $snapshotTaken -and $watch.Elapsed.TotalSeconds -ge 15) {
-                      $snapshotTaken = $true
-                      Emit-Report 'UNICODE_SCRIPT_15S' @{
-                          LogTail = Get-Tail $log 30
-                          Processes = Get-ProcessSnapshot
-                          TempEntries = @(Get-ChildItem -LiteralPath $temp -Force | Select-Object -First 20 Name,Length)
-                      }
-                  }
-                  Start-Sleep -Seconds 2
-              }
-              $timedOut = -not $process.HasExited
-              if ($timedOut) {
-                  & taskkill.exe /PID $process.Id /T /F | Out-Null
-                  $process.WaitForExit()
-              }
-              Emit-Report 'UNICODE_SCRIPT_FINAL' @{
-                  TimedOut = $timedOut
-                  ExitCode = if ($process.HasExited) { $process.ExitCode } else { -1 }
-                  LogTail = Get-Tail $log 50
-                  TempEntries = @(Get-ChildItem -LiteralPath $temp -Force | Select-Object -First 30 Name,Length)
-                  DXErrorTail = Get-Tail (Join-Path $env:SystemRoot 'DXError.log') 25
-                  DirectXTail = Get-Tail (Join-Path $env:SystemRoot 'DirectX.log') 25
-              }
+              Write-Host '::warning::POWERSHELL_DOWNLOAD_START'
+              Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $path -TimeoutSec 90
+              $result = @{ ExitCode = 0; Length = (Get-Item -LiteralPath $path).Length; SHA256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
+              Write-Host ("::warning::POWERSHELL_DOWNLOAD_RESULT " + ($result | ConvertTo-Json -Compress))
           } catch {
-              Emit-Report 'UNICODE_SCRIPT_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
+              $result = @{ ExitCode = 1; Message = $_.Exception.Message; Exists = Test-Path -LiteralPath $path }
+              if (Test-Path -LiteralPath $path) { $result.Length = (Get-Item -LiteralPath $path).Length }
+              Write-Host ("::warning::POWERSHELL_DOWNLOAD_ERROR " + ($result | ConvertTo-Json -Compress))
           }
           exit 0
