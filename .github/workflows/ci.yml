@@ -7,93 +7,43 @@ permissions:
   contents: read
 
 jobs:
-  diagnostic:
+  path-test:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install archive readers
-        shell: cmd
-        run: choco install 7zip innoextract --no-progress --yes
-      - name: Collect installer diagnostics
+      - name: Test release installer with spaced Unicode temp path
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
-          $root = Join-Path $env:GITHUB_WORKSPACE 'diagnostic'
-          New-Item -ItemType Directory -Force -Path $root | Out-Null
-          $asset = Join-Path $root 'dxfix-setup-v0.1.0.exe'
-          $extract = Join-Path $root 'extracted'
-          $setupLog = Join-Path $root 'setup.log'
+          $root = 'C:\Dx Fix Тест'
+          $temp = Join-Path $root 'Temp With Spaces'
+          $asset = Join-Path $root 'dxfix-setup.exe'
+          $setupLog = Join-Path $root 'setup log.log'
+          New-Item -ItemType Directory -Force -Path $temp, $root | Out-Null
           $uri = 'https://github.com/Artins200/DirectXFix10/releases/download/v0.1.0/dxfix-setup.exe'
-          $expectedHash = '21c98a0f10991c2d080c874941ca267204980b2a470266f742032b8c687f9e21'
-          $report = @{}
           function Emit-Report([string]$Name, [object]$Value) {
-              $json = $Value | ConvertTo-Json -Compress -Depth 6
+              $json = $Value | ConvertTo-Json -Compress -Depth 5
               $json = $json.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
               if ($json.Length -gt 3500) { $json = $json.Substring(0, 3500) + '...TRUNCATED' }
               Write-Host "::warning::$Name $json"
           }
-          function Get-Tail([string]$Path, [int]$Count) {
-              if (-not (Test-Path -LiteralPath $Path)) { return @() }
-              return @([System.IO.File]::ReadAllText($Path) -split "`r?`n" | Select-Object -Last $Count)
-          }
           try {
               Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $asset
-              $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash
-              $report.release = @{ Size = (Get-Item -LiteralPath $asset).Length; SHA256 = $hash; HashMatchesRelease = ($hash -eq $expectedHash) }
-              $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
-              $archiveOutput = Join-Path $root '7z-output.txt'
-              if ($sevenZip) {
-                  & $sevenZip.Source x $asset -o$extract -y > $archiveOutput 2>&1
-                  $report.archive = @{ Tool = '7z'; ExitCode = $LASTEXITCODE; Output = Get-Tail $archiveOutput 30 }
-              } else {
-                  $report.archive = @{ Error = '7z.exe not found' }
-              }
-              $innoExtract = Get-Command innoextract -ErrorAction SilentlyContinue
-              if ($innoExtract) {
-                  $innoDir = Join-Path $root 'innoextracted'
-                  New-Item -ItemType Directory -Force -Path $innoDir | Out-Null
-                  $innoOutput = Join-Path $root 'innoextract-output.txt'
-                  & $innoExtract.Source --output-dir $innoDir $asset > $innoOutput 2>&1
-                  $report.innoExtract = @{ ExitCode = $LASTEXITCODE; Output = Get-Tail $innoOutput 30 }
-                  $extract = $innoDir
-              }
-              $embedded = Get-ChildItem -LiteralPath $extract -Recurse -Filter 'install-runtime.ps1' -File -ErrorAction SilentlyContinue
-              if ($embedded) {
-                  $content = [System.IO.File]::ReadAllText($embedded[0].FullName)
-                  $report.embeddedScript = @{ Found = $true; Path = $embedded[0].FullName; SHA256 = (Get-FileHash -LiteralPath $embedded[0].FullName -Algorithm SHA256).Hash; Length = $content.Length }
-                  for ($offset = 0; $offset -lt $content.Length; $offset += 2400) {
-                      $part = $content.Substring($offset, [Math]::Min(2400, $content.Length - $offset))
-                      Emit-Report "EMBEDDED_CONTENT_$offset" $part
-                  }
-              } else {
-                  $report.embeddedScript = @{ Found = $false }
-              }
+              $env:TEMP = $temp
+              $env:TMP = $temp
               $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
               $process = Start-Process -FilePath $asset -ArgumentList $arguments -Wait -PassThru
-              $report.setup = @{ ExitCode = $process.ExitCode; LogExists = (Test-Path -LiteralPath $setupLog) }
-              $report.setupLogTail = Get-Tail $setupLog 60
-              $report.dxErrorTail = Get-Tail (Join-Path $env:SystemRoot 'DXError.log') 60
-              $report.directXTail = Get-Tail (Join-Path $env:SystemRoot 'DirectX.log') 60
-              $report.windowsDirectXTail = Get-Tail (Join-Path $env:SystemRoot 'Logs\DirectX.log') 60
-              $os = Get-CimInstance Win32_OperatingSystem
-              $report.environment = @{
-                  OS = $os.Caption + ' ' + $os.Version
-                  PowerShell = $PSVersionTable.PSVersion.ToString()
-                  TEMP = $env:TEMP
-                  TMP = $env:TMP
-                  TempPath = [System.IO.Path]::GetTempPath()
-                  SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol.ToString()
-                  Proxy = [System.Net.WebRequest]::GetSystemWebProxy().GetProxy($uri).ToString()
+              $result = @{ ExitCode = $process.ExitCode; Temp = $temp; SetupLog = $setupLog; LogExists = (Test-Path -LiteralPath $setupLog) }
+              if (Test-Path -LiteralPath $setupLog) {
+                  $lines = @([System.IO.File]::ReadAllText($setupLog) -split "`r?`n")
+                  $result.RelevantLog = @($lines | Where-Object { $_ -match 'PowerShell|DirectX|directx|Prepare|Process exit|Error|error|exit|Temp|temporary|Failed|failed' } | Select-Object -Last 35)
               }
-              try {
-                  $report.dotNet35 = Get-WindowsOptionalFeature -Online -FeatureName NetFx3 | Select-Object FeatureName,State
-              } catch {
-                  $report.dotNet35 = @{ Error = $_.Exception.Message }
+              $dxError = Join-Path $env:SystemRoot 'DXError.log'
+              if (Test-Path -LiteralPath $dxError) {
+                  $result.DXErrorTail = @([System.IO.File]::ReadAllText($dxError) -split "`r?`n" | Select-Object -Last 25)
               }
+              Emit-Report 'PATH_TEST' $result
           } catch {
-              $report.fatal = @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
-          }
-          foreach ($key in @('release', 'archive', 'innoExtract', 'embeddedScript', 'setup', 'setupLogTail', 'dxErrorTail', 'directXTail', 'windowsDirectXTail', 'environment', 'dotNet35', 'fatal')) {
-              if ($report.ContainsKey($key)) { Emit-Report $key $report[$key] }
+              Emit-Report 'PATH_TEST_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
           }
           exit 0
