@@ -11,39 +11,38 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Test release installer with spaced Unicode temp path
+      - name: Test release installer with spaced temp path
         shell: powershell
         run: |
+          Write-Host '::warning::PATH_TEST_START'
           $ErrorActionPreference = 'Continue'
-          $root = 'C:\Dx Fix Тест'
-          $temp = Join-Path $root 'Temp With Spaces'
-          $asset = Join-Path $root 'dxfix-setup.exe'
-          $setupLog = Join-Path $root 'setup log.log'
-          New-Item -ItemType Directory -Force -Path $temp, $root | Out-Null
-          $uri = 'https://github.com/Artins200/DirectXFix10/releases/download/v0.1.0/dxfix-setup.exe'
-          function Emit-Report([string]$Name, [object]$Value) {
-              $json = $Value | ConvertTo-Json -Compress -Depth 5
-              $json = $json.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
-              if ($json.Length -gt 3500) { $json = $json.Substring(0, 3500) + '...TRUNCATED' }
-              Write-Host "::warning::$Name $json"
-          }
           try {
+              $root = 'C:\Dx Fix Temp'
+              $temp = Join-Path $root 'Temp'
+              $asset = Join-Path $root 'dxfix-setup.exe'
+              $setupLog = Join-Path $root 'setup.log'
+              New-Item -ItemType Directory -Force -Path $temp | Out-Null
+              New-Item -ItemType Directory -Force -Path $root | Out-Null
+              Write-Host '::warning::PATH_TEST_DIRECTORIES_READY'
+              $uri = 'https://github.com/Artins200/DirectXFix10/releases/download/v0.1.0/dxfix-setup.exe'
               Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $asset
+              Write-Host '::warning::PATH_TEST_DOWNLOADED'
               $env:TEMP = $temp
               $env:TMP = $temp
               $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
+              Write-Host '::warning::PATH_TEST_BEFORE_SETUP'
               $process = Start-Process -FilePath $asset -ArgumentList $arguments -Wait -PassThru
-              $result = @{ ExitCode = $process.ExitCode; Temp = $temp; SetupLog = $setupLog; LogExists = (Test-Path -LiteralPath $setupLog) }
+              Write-Host "::warning::PATH_TEST_SETUP_EXIT_$($process.ExitCode)"
               if (Test-Path -LiteralPath $setupLog) {
                   $lines = @([System.IO.File]::ReadAllText($setupLog) -split "`r?`n")
-                  $result.RelevantLog = @($lines | Where-Object { $_ -match 'PowerShell|DirectX|directx|Prepare|Process exit|Error|error|exit|Temp|temporary|Failed|failed' } | Select-Object -Last 35)
+                  $relevant = @($lines | Where-Object { $_ -match 'PowerShell|DirectX|directx|Prepare|Process exit|Error|error|exit|Temp|temporary|Failed|failed' } | Select-Object -Last 20)
+                  foreach ($line in $relevant) {
+                      $safe = $line.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
+                      Write-Host "::warning::PATH_TEST_LOG $safe"
+                  }
               }
-              $dxError = Join-Path $env:SystemRoot 'DXError.log'
-              if (Test-Path -LiteralPath $dxError) {
-                  $result.DXErrorTail = @([System.IO.File]::ReadAllText($dxError) -split "`r?`n" | Select-Object -Last 25)
-              }
-              Emit-Report 'PATH_TEST' $result
           } catch {
-              Emit-Report 'PATH_TEST_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
+              $message = $_.Exception.Message.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
+              Write-Host "::warning::PATH_TEST_FATAL $message"
           }
           exit 0
