@@ -1,49 +1,168 @@
-name: Repeat installer diagnostic
+name: CI
 
 on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  repeat:
+  build:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: Win32
+            name: x86
+          - arch: x64
+            name: x64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B "build-${{ matrix.name }}" -A "${{ matrix.arch }}" -DCMAKE_BUILD_TYPE=Release -DDXFIX_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build "build-${{ matrix.name }}" --config Release --parallel 2
+      - name: Test
+        run: ctest --test-dir "build-${{ matrix.name }}" -C Release --output-on-failure
+      - name: Check PE exports and imports
+        run: python tests/check_exports.py "build-${{ matrix.name }}/Release/d3d11.dll"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dxfix11-${{ matrix.name }}
+          path: build-${{ matrix.name }}/Release/d3d11.dll
+          if-no-files-found: error
+
+  package:
+    needs: build
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Run runtime script twice
+      - name: Check installer safety
+        shell: pwsh
+        run: python tests/test_installer.py
+      - name: Validate Windows PowerShell 5.1 syntax
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = Get-ChildItem -Path installer,tests -Filter *.ps1 -Recurse -File
+          foreach ($file in $files) {
+              $tokens = $null
+              $errors = $null
+              [void][System.Management.Automation.Language.Parser]::ParseFile(
+                  $file.FullName, [ref]$tokens, [ref]$errors)
+              if ($errors.Count -gt 0) {
+                  $errors | ForEach-Object { Write-Error $_.Message }
+                  exit 1
+              }
+          }
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloaded
+      - name: Prepare installer package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force installer/package/x86, installer/package/x64 | Out-Null
+          Copy-Item downloaded/dxfix11-x86/d3d11.dll installer/package/x86/d3d11.dll
+          Copy-Item downloaded/dxfix11-x64/d3d11.dll installer/package/x64/d3d11.dll
+      - name: Test shim deployment
+        shell: pwsh
+        run: |
+          & "$env:GITHUB_WORKSPACE/tests/test_deploy.ps1" `
+            -X86Dll "$env:GITHUB_WORKSPACE/downloaded/dxfix11-x86/d3d11.dll" `
+            -X64Dll "$env:GITHUB_WORKSPACE/downloaded/dxfix11-x64/d3d11.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install Inno Setup
+        shell: cmd
+        run: choco install innosetup --no-progress --yes
+      - name: Build dxfix-setup.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) {
+              throw "Inno Setup compiler not found: $iscc"
+          }
+          & $iscc 'installer\dxfix-setup.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Manual Windows full setup smoke test
+        if: github.event_name == 'workflow_dispatch'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
-          function Report([object]$Value) {
-              $json = ConvertTo-Json -InputObject $Value -Compress -Depth 5
-              $json = $json.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
-              if ($json.Length -gt 3500) { $json = $json.Substring(0, 3500) + '...TRUNCATED' }
-              Write-Host "::warning::REPEAT_RESULT $json"
+          $setup = Join-Path $env:GITHUB_WORKSPACE 'release\dxfix-setup.exe'
+          $setupLog = Join-Path $env:GITHUB_WORKSPACE 'setup-smoke.log'
+          $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
+          $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+          $exitCode = $process.ExitCode
+          Write-Host "Full setup smoke exit code: $exitCode"
+          if ($exitCode -ne 0) {
+              if (Test-Path -LiteralPath $setupLog) {
+                  Write-Host "--- Inno Setup log ---"
+                  Get-Content -LiteralPath $setupLog | Select-Object -Last 200
+              }
+              $logs = @(
+                  Join-Path $env:SystemRoot 'DXError.log',
+                  Join-Path $env:SystemRoot 'DirectX.log',
+                  Join-Path $env:SystemRoot 'Logs\DirectX.log'
+              )
+              foreach ($log in $logs) {
+                  if (Test-Path -LiteralPath $log) {
+                      Write-Host "--- $log ---"
+                      Get-Content -LiteralPath $log | Select-Object -Last 120
+                  }
+              }
+              exit $exitCode
           }
-          $unicodeName = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KLQtdGB0YI='))
-          $root = 'C:\Dx Fix ' + $unicodeName
-          $temp = Join-Path $root 'Temp'
-          $script = Join-Path $root 'install-runtime.ps1'
-          New-Item -ItemType Directory -Force -Path $temp | Out-Null
-          Copy-Item -LiteralPath 'installer/install-runtime.ps1' -Destination $script -Force
-          $env:TEMP = $temp
-          $env:TMP = $temp
-          $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-          function Invoke-Runtime([string]$Tag) {
-              $log = Join-Path $root ($Tag + '.log')
-              $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" -LogFile "' + $log + '"'
-              $process = Start-Process -FilePath $powershell -ArgumentList $arguments -PassThru
-              $watch = [Diagnostics.Stopwatch]::StartNew()
-              while (-not $process.HasExited -and $watch.Elapsed.TotalSeconds -lt 300) { Start-Sleep -Seconds 3 }
-              $timedOut = -not $process.HasExited
-              if ($timedOut) { & taskkill.exe /PID $process.Id /T /F | Out-Null; $process.WaitForExit() }
-              $lines = @()
-              if (Test-Path -LiteralPath $log) { $lines = @([IO.File]::ReadAllText($log) -split "`r?`n" | Select-Object -Last 12) }
-              return @{ Tag = $Tag; ExitCode = if ($process.HasExited) { $process.ExitCode } else { -1 }; TimedOut = $timedOut; LogTail = $lines }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dxfix-setup
+          path: release/dxfix-setup.exe
+          if-no-files-found: error
+
+  release:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dxfix11-*
+          path: release-artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: dxfix-setup
+          path: release-artifacts/installer
+      - name: Stage release files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item release-artifacts/dxfix11-x86/d3d11.dll release/d3d11-x86.dll
+          Copy-Item release-artifacts/dxfix11-x64/d3d11.dll release/d3d11-x64.dll
+          Copy-Item release-artifacts/installer/dxfix-setup.exe release/dxfix-setup.exe
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try {
+              $output = & python scripts/publish_release.py 2>&1
+              $publishExit = $LASTEXITCODE
+              if ($publishExit -ne 0) {
+                  @($output) | ForEach-Object {
+                      $text = $_.ToString().Replace('%', '%25').Replace("`r", '').Replace("`n", '')
+                      [Console]::WriteLine("::error::$text")
+                  }
+                  exit $publishExit
+              }
+          } catch {
+              [Console]::WriteLine("::error::$($_.Exception.Message)")
+              exit 1
           }
-          $results = @()
-          $results += Invoke-Runtime 'first'
-          $results += Invoke-Runtime 'second'
-          Report $results
-          exit 0
