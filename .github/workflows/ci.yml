@@ -7,16 +7,16 @@ permissions:
   contents: read
 
 jobs:
-  unicode-timeout-test:
+  isolate-unicode-script:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Test Unicode temp path with timeout
+      - name: Run embedded script directly in Unicode temp path
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
           function Emit-Report([string]$Name, [object]$Value) {
-              $json = $Value | ConvertTo-Json -Compress -Depth 5
+              $json = $Value | ConvertTo-Json -Compress -Depth 6
               $json = $json.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
               if ($json.Length -gt 3500) { $json = $json.Substring(0, 3500) + '...TRUNCATED' }
               Write-Host "::warning::$Name $json"
@@ -25,40 +25,50 @@ jobs:
               if (-not (Test-Path -LiteralPath $Path)) { return @() }
               return @([System.IO.File]::ReadAllText($Path) -split "`r?`n" | Select-Object -Last $Count)
           }
+          function Get-ProcessSnapshot {
+              return @(& tasklist.exe /FO CSV /NH | Select-Object -First 80)
+          }
           try {
               $unicodeName = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KLQtdGB0YI='))
               $root = 'C:\Dx Fix ' + $unicodeName
               $temp = Join-Path $root 'Temp'
-              $asset = Join-Path $root 'dxfix-setup.exe'
-              $setupLog = Join-Path $root 'setup.log'
+              $script = Join-Path $root 'install-runtime.ps1'
+              $log = Join-Path $root 'directx-install.log'
               New-Item -ItemType Directory -Force -Path $temp | Out-Null
               New-Item -ItemType Directory -Force -Path $root | Out-Null
-              $uri = 'https://github.com/Artins200/DirectXFix10/releases/download/v0.1.0/dxfix-setup.exe'
-              Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $asset
+              Copy-Item -LiteralPath 'installer/install-runtime.ps1' -Destination $script -Force
               $env:TEMP = $temp
               $env:TMP = $temp
-              $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
-              $process = Start-Process -FilePath $asset -ArgumentList $arguments -PassThru
+              $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+              $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" -LogFile "' + $log + '"'
+              $process = Start-Process -FilePath $powershell -ArgumentList $arguments -PassThru
               $watch = [Diagnostics.Stopwatch]::StartNew()
-              while (-not $process.HasExited -and $watch.Elapsed.TotalSeconds -lt 120) {
-                  Start-Sleep -Seconds 5
+              $snapshotTaken = $false
+              while (-not $process.HasExited -and $watch.Elapsed.TotalSeconds -lt 90) {
+                  if (-not $snapshotTaken -and $watch.Elapsed.TotalSeconds -ge 15) {
+                      $snapshotTaken = $true
+                      Emit-Report 'UNICODE_SCRIPT_15S' @{
+                          LogTail = Get-Tail $log 30
+                          Processes = Get-ProcessSnapshot
+                          TempEntries = @(Get-ChildItem -LiteralPath $temp -Force | Select-Object -First 20 Name,Length)
+                      }
+                  }
+                  Start-Sleep -Seconds 2
               }
               $timedOut = -not $process.HasExited
               if ($timedOut) {
                   & taskkill.exe /PID $process.Id /T /F | Out-Null
                   $process.WaitForExit()
               }
-              $result = @{
+              Emit-Report 'UNICODE_SCRIPT_FINAL' @{
                   TimedOut = $timedOut
                   ExitCode = if ($process.HasExited) { $process.ExitCode } else { -1 }
-                  Temp = $temp
-                  LogExists = (Test-Path -LiteralPath $setupLog)
-                  SetupLogTail = Get-Tail $setupLog 45
+                  LogTail = Get-Tail $log 50
+                  TempEntries = @(Get-ChildItem -LiteralPath $temp -Force | Select-Object -First 30 Name,Length)
                   DXErrorTail = Get-Tail (Join-Path $env:SystemRoot 'DXError.log') 25
                   DirectXTail = Get-Tail (Join-Path $env:SystemRoot 'DirectX.log') 25
               }
-              Emit-Report 'UNICODE_TIMEOUT_RESULT' $result
           } catch {
-              Emit-Report 'UNICODE_TIMEOUT_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
+              Emit-Report 'UNICODE_SCRIPT_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
           }
           exit 0
