@@ -15,7 +15,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           function Report([string]$Name, [object]$Value) {
-              $json = $Value | ConvertTo-Json -Compress -Depth 5
+              $json = ConvertTo-Json -InputObject $Value -Compress -Depth 5
+              if ($null -eq $json) { $json = 'null' }
               $json = $json.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
               if ($json.Length -gt 3500) { $json = $json.Substring(0, 3500) + '...TRUNCATED' }
               Write-Host "::warning::$Name $json"
