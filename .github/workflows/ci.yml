@@ -7,11 +7,10 @@ permissions:
   contents: read
 
 jobs:
-  script-test:
+  dxsetup-log-check:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Test fixed runtime script in Unicode temp path
+      - name: Run official DXSETUP and capture final logs
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
@@ -25,29 +24,41 @@ jobs:
               if (Test-Path -LiteralPath $Path) { return @([IO.File]::ReadAllText($Path) -split "`r?`n" | Select-Object -Last $Count) }
               return @()
           }
+          function Relevant([string]$Path) {
+              if (-not (Test-Path -LiteralPath $Path)) { return @() }
+              return @([IO.File]::ReadAllText($Path) -split "`r?`n" | Where-Object { $_ -match 'Installation ended|Installation succeeded|finalizing|WM_APP_ENDINSTALL|CDXWSetup|GetCORVersion|CreateProcess|failed|Failed|error|Error|DXError' } | Select-Object -Last 35)
+          }
+          function Processes {
+              return @(& Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'dxsetup|dxupdate|infinst|regsvr32|powershell' } | Select-Object ProcessId,ParentProcessId,Name,CommandLine)
+          }
+          $work = 'C:\Windows\Temp\dxfix-diagnostic'
+          $package = Join-Path $work 'directx_Jun2010_redist.exe'
+          $extract = Join-Path $work 'extracted'
+          Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
           try {
-              $unicodeName = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KLQtdGB0YI='))
-              $root = 'C:\Dx Fix ' + $unicodeName
-              $temp = Join-Path $root 'Temp'
-              $script = Join-Path $root 'install-runtime.ps1'
-              $log = Join-Path $root 'directx-install.log'
-              New-Item -ItemType Directory -Force -Path $temp | Out-Null
-              Copy-Item -LiteralPath 'installer/install-runtime.ps1' -Destination $script -Force
-              $env:TEMP = $temp
-              $env:TMP = $temp
-              $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-              $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" -LogFile "' + $log + '"'
-              $process = Start-Process -FilePath $powershell -ArgumentList $arguments -PassThru
-              $watch = [Diagnostics.Stopwatch]::StartNew()
-              while (-not $process.HasExited -and $watch.Elapsed.TotalSeconds -lt 300) { Start-Sleep -Seconds 3 }
-              $timedOut = -not $process.HasExited
-              if ($timedOut) { & taskkill.exe /PID $process.Id /T /F | Out-Null; $process.WaitForExit() }
-              Report 'FIXED_SCRIPT_RESULT' @{
-                  TimedOut = $timedOut
-                  ExitCode = if ($process.HasExited) { $process.ExitCode } else { -1 }
-                  LogTail = Tail $log 60
-                  DXErrorTail = Tail (Join-Path $env:SystemRoot 'DXError.log') 30
-                  DirectXTail = Tail (Join-Path $env:SystemRoot 'DirectX.log') 30
+              $uri = 'https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe'
+              & curl.exe -fL --retry 3 --connect-timeout 15 --max-time 120 -o $package $uri
+              if ($LASTEXITCODE -ne 0) { throw "curl failed: $LASTEXITCODE" }
+              Report 'PACKAGE' @{ Length = (Get-Item -LiteralPath $package).Length; SHA256 = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash }
+              New-Item -ItemType Directory -Force -Path $extract | Out-Null
+              $targetArg = '/T:' + [char]34 + $extract + [char]34
+              $extractProcess = Start-Process -FilePath $package -ArgumentList @('/Q', '/C', $targetArg) -Wait -PassThru
+              Report 'EXTRACTION' @{ ExitCode = $extractProcess.ExitCode; DXSetupExists = Test-Path -LiteralPath (Join-Path $extract 'DXSETUP.exe') }
+              $dxSetup = Join-Path $extract 'DXSETUP.exe'
+              $process = Start-Process -FilePath $dxSetup -ArgumentList '/silent' -WorkingDirectory $extract -Wait -PassThru
+              Report 'DXSETUP_EXIT' @{ ExitCode = $process.ExitCode; ProcessesAtExit = Processes }
+              Start-Sleep -Seconds 20
+              $paths = @(
+                  (Join-Path $env:SystemRoot 'DirectX.log'),
+                  (Join-Path $env:SystemRoot 'Logs\DirectX.log'),
+                  (Join-Path $env:SystemRoot 'DXError.log'),
+                  (Join-Path $env:SystemRoot 'Logs\DXError.log')
+              )
+              foreach ($path in $paths) {
+                  Report ("LOG_TAIL " + $path) @(Tail $path 45)
+                  Report ("LOG_RELEVANT " + $path) @(Relevant $path)
               }
-          } catch { Report 'FIXED_SCRIPT_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace } }
+              Report 'PROCESSES_AFTER_20S' @(Processes)
+          } catch { Report 'DXSETUP_DIAGNOSTIC_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace } }
           exit 0
