@@ -95,34 +95,53 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
-          $setup = Join-Path $env:GITHUB_WORKSPACE 'release\dxfix-setup.exe'
-          $setupLog = Join-Path $env:GITHUB_WORKSPACE 'setup-smoke.log'
-          $unicodeTemp = 'C:\Dx Fix ' + [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KLQtdGB0YI='))
-          New-Item -ItemType Directory -Force -Path $unicodeTemp | Out-Null
-          $env:TEMP = $unicodeTemp
-          $env:TMP = $unicodeTemp
-          $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
-          $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
-          $exitCode = $process.ExitCode
-          Write-Host "Full setup smoke exit code: $exitCode"
-          if ($exitCode -ne 0) {
-              if (Test-Path -LiteralPath $setupLog) {
-                  Write-Host "--- Inno Setup log ---"
-                  Get-Content -LiteralPath $setupLog | Select-Object -Last 200
+          function Report([string]$Name, [object]$Value) {
+              $json = ConvertTo-Json -InputObject $Value -Compress -Depth 5
+              if ($null -eq $json) { $json = 'null' }
+              $json = $json.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
+              if ($json.Length -gt 3500) { $json = $json.Substring(0, 3500) + '...TRUNCATED' }
+              Write-Host "::warning::$Name $json"
+          }
+          function Emit-Log([string]$Name, [string]$Path, [string]$Pattern, [int]$Count) {
+              if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+                  Report $Name @{ Exists = $false; Path = $Path }
+                  return
               }
-              $logs = @(
-                  Join-Path $env:SystemRoot 'DXError.log',
-                  Join-Path $env:SystemRoot 'DirectX.log',
-                  Join-Path $env:SystemRoot 'Logs\DirectX.log'
-              )
-              foreach ($log in $logs) {
-                  if (Test-Path -LiteralPath $log) {
-                      Write-Host "--- $log ---"
-                      Get-Content -LiteralPath $log | Select-Object -Last 120
+              $lines = @([System.IO.File]::ReadAllText($Path) -split "`r?`n" | Where-Object { $_ -match $Pattern } | Select-Object -Last $Count)
+              Report ($Name + '_COUNT') @{ Exists = $true; Count = $lines.Count; Path = $Path }
+              foreach ($line in $lines) { Report $Name $line }
+          }
+          $exitCode = 1
+          try {
+              $setup = Join-Path $env:GITHUB_WORKSPACE 'release\dxfix-setup.exe'
+              $setupLog = Join-Path $env:GITHUB_WORKSPACE 'setup-smoke.log'
+              $unicodeTemp = 'C:\Dx Fix ' + [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KLQtdGB0YI='))
+              New-Item -ItemType Directory -Force -Path $unicodeTemp | Out-Null
+              $env:TEMP = $unicodeTemp
+              $env:TMP = $unicodeTemp
+              $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
+              $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+              $exitCode = $process.ExitCode
+              Report 'SMOKE_RESULT' @{ ExitCode = $exitCode; Temp = $unicodeTemp; SetupLog = $setupLog }
+              if ($exitCode -ne 0) {
+                  Emit-Log 'SMOKE_SETUP_LOG' $setupLog 'DirectX|directx|PowerShell|Extracting|Creating directory|Error|error|Failed|failed|exit|Installation' 60
+                  $installerLogs = @(Get-ChildItem -LiteralPath $unicodeTemp -Recurse -Filter 'directx-install.log' -ErrorAction SilentlyContinue)
+                  foreach ($log in $installerLogs) { Emit-Log 'SMOKE_INSTALLER_LOG' $log.FullName '.*' 60 }
+                  $logs = @(
+                      Join-Path $env:SystemRoot 'DXError.log',
+                      Join-Path $env:SystemRoot 'Logs\DXError.log',
+                      Join-Path $env:SystemRoot 'DirectX.log',
+                      Join-Path $env:SystemRoot 'Logs\DirectX.log'
+                  )
+                  foreach ($log in $logs) {
+                      Emit-Log 'SMOKE_DIRECTX_LOG' $log 'Installation ended|Installation succeeded|failed|Failed|error|Error|GetCORVersion|CreateProcess' 30
                   }
               }
-              exit $exitCode
+          } catch {
+              Report 'SMOKE_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
+              $exitCode = 1
           }
+          if ($exitCode -ne 0) { exit $exitCode }
       - uses: actions/upload-artifact@v4
         with:
           name: dxfix-setup
