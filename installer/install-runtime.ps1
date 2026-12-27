@@ -42,6 +42,25 @@ function Read-LogDelta {
     finally { $stream.Dispose() }
 }
 
+function Write-DirectXDiagnostics {
+    $paths = @(
+        (Join-Path $env:SystemRoot 'Logs\DXError.log'),
+        (Join-Path $env:SystemRoot 'DXError.log'),
+        (Join-Path $env:SystemRoot 'Logs\DirectX.log'),
+        (Join-Path $env:SystemRoot 'DirectX.log')
+    )
+    foreach ($path in $paths) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        try {
+            Write-Log "--- $path ---"
+            $lines = @([System.IO.File]::ReadAllText($path) -split "`r?`n" | Select-Object -Last 20)
+            foreach ($line in $lines) { Write-Log $line }
+        } catch {
+            Write-Log "Unable to read ${path}: $($_.Exception.Message)"
+        }
+    }
+}
+
 # Use Microsoft's offline June 2010 redistributable.  Unlike the web installer,
 # this package does not download components while DXSETUP is running.  It only
 # installs legacy side-by-side components; it does not replace the Direct3D 11
@@ -122,6 +141,8 @@ try {
     $process = Start-Process -FilePath $dxSetup -ArgumentList '/silent' -WorkingDirectory $extract -Wait -PassThru
     Write-Log "DXSETUP.exe returned exit code $($process.ExitCode)."
     if ($process.ExitCode -notin @(0, 3010)) {
+        Write-Log 'DXSETUP failed; recent DirectX diagnostics follow.'
+        Write-DirectXDiagnostics
         throw "DirectX setup returned exit code $($process.ExitCode)."
     }
 
@@ -148,20 +169,8 @@ try {
         }
     }
     if ($failureFound -or -not $successFound) {
-        $diagnosticLines = @()
-        $errorLogPaths = @(
-            (Join-Path $env:SystemRoot 'Logs\DXError.log'),
-            (Join-Path $env:SystemRoot 'DXError.log'),
-            (Join-Path $env:SystemRoot 'Logs\DirectX.log'),
-            (Join-Path $env:SystemRoot 'DirectX.log')
-        )
-        foreach ($path in $errorLogPaths) {
-            if (Test-Path -LiteralPath $path -PathType Leaf) {
-                $diagnosticLines += @([System.IO.File]::ReadAllText($path) -split "`r?`n" | Select-Object -Last 12)
-            }
-        }
         Write-Log 'DXSETUP did not report a successful final result in DirectX.log.'
-        foreach ($line in $diagnosticLines) { Write-Log $line }
+        Write-DirectXDiagnostics
         throw 'DXSETUP did not report successful completion; see DirectX.log and DXError.log.'
     }
     Write-Log 'DXSETUP reported Installation succeeded in DirectX.log.'
