@@ -97,6 +97,10 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $setup = Join-Path $env:GITHUB_WORKSPACE 'release\dxfix-setup.exe'
           $setupLog = Join-Path $env:GITHUB_WORKSPACE 'setup-smoke.log'
+          $unicodeTemp = 'C:\Dx Fix ' + [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KLQtdGB0YI='))
+          New-Item -ItemType Directory -Force -Path $unicodeTemp | Out-Null
+          $env:TEMP = $unicodeTemp
+          $env:TMP = $unicodeTemp
           $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
           $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
           $exitCode = $process.ExitCode
