@@ -95,59 +95,28 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
-          function Report([string]$Name, [object]$Value) {
-              $json = ConvertTo-Json -InputObject $Value -Compress -Depth 5
-              if ($null -eq $json) { $json = 'null' }
-              $json = $json.Replace('%', '%25').Replace("`r", '').Replace("`n", ' ')
-              if ($json.Length -gt 3500) { $json = $json.Substring(0, 3500) + '...TRUNCATED' }
-              Write-Host "::warning::$Name $json"
-          }
-          function Emit-Log([string]$Name, [string]$Path, [string]$Pattern, [int]$Count) {
-              if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-                  Report $Name @{ Exists = $false; Path = $Path }
-                  return
-              }
-              $lines = @([System.IO.File]::ReadAllText($Path) -split "`r?`n" | Where-Object { $_ -match $Pattern } | Select-Object -Last $Count)
-              Report ($Name + '_COUNT') @{ Exists = $true; Count = $lines.Count; Path = $Path }
-              foreach ($line in $lines) { Report $Name $line }
-          }
-          $exitCode = 1
+          $setup = Join-Path $env:GITHUB_WORKSPACE 'release\dxfix-setup.exe'
           $setupLog = Join-Path $env:GITHUB_WORKSPACE 'setup-smoke.log'
-          $logs = @()
-          try {
-              $setup = Join-Path $env:GITHUB_WORKSPACE 'release\dxfix-setup.exe'
-              $setupLog = Join-Path $env:GITHUB_WORKSPACE 'setup-smoke.log'
-              $unicodeTemp = 'C:\Dx Fix ' + [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KLQtdGB0YI='))
-              New-Item -ItemType Directory -Force -Path $unicodeTemp | Out-Null
-              $env:TEMP = $unicodeTemp
-              $env:TMP = $unicodeTemp
-              $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
-              $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
-              $exitCode = $process.ExitCode
-              Report 'SMOKE_RESULT' @{ ExitCode = $exitCode; Temp = $unicodeTemp; SetupLog = $setupLog }
-              $logs = @(
-                  $env:SystemRoot + '\DXError.log',
-                  $env:SystemRoot + '\Logs\DXError.log',
-                  $env:SystemRoot + '\DirectX.log',
-                  $env:SystemRoot + '\Logs\DirectX.log'
-              )
-          } catch {
-              Report 'SMOKE_FATAL' @{ Message = $_.Exception.Message; Stack = $_.ScriptStackTrace }
-              $exitCode = 1
-          }
+          $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=installdirectx /LOG="' + $setupLog + '"'
+          $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+          $exitCode = $process.ExitCode
+          Write-Host "Full setup smoke exit code: $exitCode"
           if ($exitCode -ne 0) {
-              $summaryLines = @()
-              if (Test-Path -LiteralPath $setupLog -PathType Leaf) {
-                  $summaryLines += @([System.IO.File]::ReadAllText($setupLog) -split "`r?`n" | Where-Object { $_ -match 'module:|Failed API|Error:|Installation ended|DXSETUP|DirectX setup|Unable|GetCORVersion|CreateProcess|DirectXUpdate' } | Select-Object -Last 35)
+              if (Test-Path -LiteralPath $setupLog) {
+                  Write-Host "--- Inno Setup log ---"
+                  Get-Content -LiteralPath $setupLog | Select-Object -Last 200
               }
+              $logs = @(
+                  Join-Path $env:SystemRoot 'DXError.log',
+                  Join-Path $env:SystemRoot 'DirectX.log',
+                  Join-Path $env:SystemRoot 'Logs\DirectX.log'
+              )
               foreach ($log in $logs) {
-                  if (Test-Path -LiteralPath $log -PathType Leaf) {
-                      $summaryLines += @([System.IO.File]::ReadAllText($log) -split "`r?`n" | Where-Object { $_ -match 'module:|Failed API|Error:|Installation ended|DXSETUP|DirectX setup|Unable|GetCORVersion|CreateProcess|DirectXUpdate' } | Select-Object -Last 20)
+                  if (Test-Path -LiteralPath $log) {
+                      Write-Host "--- $log ---"
+                      Get-Content -LiteralPath $log | Select-Object -Last 120
                   }
               }
-              $summary = $summaryLines -join ' | '
-              if ($summary.Length -gt 3000) { $summary = $summary.Substring($summary.Length - 3000) }
-              Report 'SMOKE_KEY_DIAGNOSTICS' $summary
               exit $exitCode
           }
       - uses: actions/upload-artifact@v4
