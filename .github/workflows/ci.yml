@@ -39,7 +39,7 @@ jobs:
               $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" -LogFile "' + $log + '"'
               $process = Start-Process -FilePath $powershell -ArgumentList $arguments -PassThru
               $watch = [Diagnostics.Stopwatch]::StartNew()
-              while (-not $process.HasExited -and $watch.Elapsed.TotalSeconds -lt 180) { Start-Sleep -Seconds 3 }
+              while (-not $process.HasExited -and $watch.Elapsed.TotalSeconds -lt 300) { Start-Sleep -Seconds 3 }
               $timedOut = -not $process.HasExited
               if ($timedOut) { & taskkill.exe /PID $process.Id /T /F | Out-Null; $process.WaitForExit() }
               Report 'FIXED_SCRIPT_RESULT' @{

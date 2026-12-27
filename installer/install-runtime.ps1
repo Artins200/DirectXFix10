@@ -18,8 +18,12 @@ function Write-Log {
 $uri = 'https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe'
 $expectedSha256 = '053F76DCBB28802E23341B6A787E3B0791C0FA5C8D4D011B1044172DBF89C73B'
 $id = [Guid]::NewGuid().ToString('N')
-$setup = Join-Path $env:TEMP ("dxfix11-directx-" + $id + '.exe')
-$extract = Join-Path $env:TEMP ("dxfix11-directx-" + $id)
+# The June 2010 IExpress extractor is a legacy ANSI application.  Keep its
+# target path ASCII-only even when the user's TEMP directory contains Cyrillic.
+# The script log may still use TEMP because PowerShell handles Unicode paths.
+$workRoot = Join-Path $env:SystemRoot 'Temp'
+$setup = Join-Path $workRoot ("dxfix11-directx-" + $id + '.exe')
+$extract = Join-Path $workRoot ("dxfix11-directx-" + $id)
 
 Write-Log 'DirectX runtime installation started.'
 
